@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../theme/app_theme.dart';
 
 class AuthHeader extends StatelessWidget {
   final String title;
@@ -16,15 +17,18 @@ class AuthHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final primary = Theme.of(context).colorScheme.primary;
+    final muted = context.appColors.textMuted;
+
     return Column(
       children: [
         Text(
           title,
           textAlign: TextAlign.center,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 32,
             fontWeight: FontWeight.bold,
-            color: Color(0xFF67B9B1),
+            color: primary,
             height: 1.2,
           ),
         ),
@@ -35,16 +39,16 @@ class AuthHeader extends StatelessWidget {
             textAlign: TextAlign.center,
             text: TextSpan(
               text: subtitlePrefix,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 14,
-                color: Color(0xFF7A7A7A),
+                color: muted,
               ),
               children: [
                 TextSpan(
                   text: subtitleActionText,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontWeight: FontWeight.w600,
-                    color: Color(0xFF67B9B1),
+                    color: primary,
                     decoration: TextDecoration.underline,
                   ),
                 ),

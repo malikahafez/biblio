@@ -1,0 +1,40 @@
+import 'package:flutter/material.dart';
+import '../theme/app_theme.dart';
+
+class PageTopBar extends StatelessWidget {
+  final bool showBackButton;
+  final VoidCallback? onBackPressed;
+  final Widget? trailingAction;
+
+  const PageTopBar({
+    super.key,
+    this.showBackButton = true,
+    this.onBackPressed,
+    this.trailingAction,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final topBarBg = context.appColors.topBarBackground;
+    final iconColor = Theme.of(context).colorScheme.onSurface;
+
+    return Container(
+      height: 52,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      color: topBarBg,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          if (showBackButton)
+            IconButton(
+              icon: Icon(Icons.arrow_back_ios_new, size: 20, color: iconColor),
+              onPressed: onBackPressed ?? () => Navigator.of(context).maybePop(),
+            )
+          else
+            const SizedBox(width: 48),
+          if (trailingAction != null) trailingAction! else const SizedBox(width: 48),
+        ],
+      ),
+    );
+  }
+}

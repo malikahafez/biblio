@@ -1,14 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-
+import '../../theme/app_theme.dart';
 import '../../widgets/auth_header.dart';
 import '../../widgets/labeled_text_field.dart';
 import '../../widgets/primary_button.dart';
 import '../../widgets/error_banner.dart';
 
-//13+ Age Verification via Date of Birth picker (matching your target audience requirement).
-//Existing Username & Email Handling via Firestore uniqueness check and Firebase Auth email-already-in-use catch.
 class SignUpScreen extends StatefulWidget {
   final VoidCallback onNavigateToLogin;
 
@@ -60,8 +58,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
   bool _isAtLeast13(DateTime dob) {
     final now = DateTime.now();
     int age = now.year - dob.year;
-    if (now.month < dob.month ||
-        (now.month == dob.month && now.day < dob.day)) {
+    if (now.month < dob.month || (now.month == dob.month && now.day < dob.day)) {
       age--;
     }
     return age >= 13;
@@ -82,8 +79,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
 
     if (_selectedDob == null || !_isAtLeast13(_selectedDob!)) {
       setState(() {
-        _errorMessage =
-            'You must be at least 13 years old to create an account.';
+        _errorMessage = 'You must be at least 13 years old to create an account.';
       });
       return;
     }
@@ -95,38 +91,29 @@ class _SignUpScreenState extends State<SignUpScreen> {
       final email = _emailController.text.trim();
       final password = _passwordController.text;
 
-      // 1. Check if username already exists in Firestore
       if (await _isUsernameTaken(username)) {
         setState(() {
-          _errorMessage =
-              'That username is already taken. Please choose another.';
+          _errorMessage = 'That username is already taken. Please choose another.';
           _isLoading = false;
         });
         return;
       }
 
-      // 2. Create user in Firebase Authentication
       final cred = await FirebaseAuth.instance.createUserWithEmailAndPassword(
         email: email,
         password: password,
       );
 
-      // 3. Save user document in Firestore
-      await FirebaseFirestore.instance
-          .collection('users')
-          .doc(cred.user!.uid)
-          .set({
-            'uid': cred.user!.uid,
-            'username': username,
-            'usernameLower': username.toLowerCase(),
-            'email': email,
-            'dob': Timestamp.fromDate(_selectedDob!),
-            'subscriptionStatus': 'free',
-            'profileImageUrl': '',
-            'createdAt': FieldValue.serverTimestamp(),
-          });
-
-      // GoRouter auth listener will automatically redirect to /home
+      await FirebaseFirestore.instance.collection('users').doc(cred.user!.uid).set({
+        'uid': cred.user!.uid,
+        'username': username,
+        'usernameLower': username.toLowerCase(),
+        'email': email,
+        'dob': Timestamp.fromDate(_selectedDob!),
+        'subscriptionStatus': 'free',
+        'profileImageUrl': '',
+        'createdAt': FieldValue.serverTimestamp(),
+      });
     } on FirebaseAuthException catch (e) {
       setState(() {
         if (e.code == 'email-already-in-use') {
@@ -140,9 +127,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
         }
       });
     } catch (e) {
-      setState(
-        () => _errorMessage = 'An unexpected error occurred. Please try again.',
-      );
+      setState(() => _errorMessage = 'An unexpected error occurred. Please try again.');
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -150,8 +135,9 @@ class _SignUpScreenState extends State<SignUpScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final muted = context.appColors.textMuted;
+
     return Scaffold(
-      backgroundColor: Colors.white,
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
@@ -205,14 +191,11 @@ class _SignUpScreenState extends State<SignUpScreen> {
                       obscureText: _obscurePassword,
                       suffixIcon: IconButton(
                         icon: Icon(
-                          _obscurePassword
-                              ? Icons.visibility_off
-                              : Icons.visibility,
-                          color: Colors.grey,
+                          _obscurePassword ? Icons.visibility_off : Icons.visibility,
+                          color: muted,
                         ),
-                        onPressed: () => setState(
-                          () => _obscurePassword = !_obscurePassword,
-                        ),
+                        onPressed: () =>
+                            setState(() => _obscurePassword = !_obscurePassword),
                       ),
                       validator: (val) {
                         if (val == null || val.length < 6) {

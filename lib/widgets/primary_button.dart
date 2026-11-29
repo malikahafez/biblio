@@ -14,28 +14,25 @@ class PrimaryButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+
     return SizedBox(
       width: double.infinity,
       height: 54,
       child: ElevatedButton(
         onPressed: isLoading ? null : onPressed,
         style: ElevatedButton.styleFrom(
-          backgroundColor: const Color(0xFF67B9B1),
-          disabledBackgroundColor: const Color(0xFF67B9B1)
-              .withValues(alpha: 0.6),
-          foregroundColor: Colors.white,
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
+          backgroundColor: colorScheme.primary,
+          disabledBackgroundColor: colorScheme.primary.withValues(alpha: 0.6),
+          foregroundColor: colorScheme.onPrimary,
         ),
         child: isLoading
-            ? const SizedBox(
+            ? SizedBox(
                 height: 22,
                 width: 22,
                 child: CircularProgressIndicator(
                   strokeWidth: 2.5,
-                  color: Colors.white,
+                  color: colorScheme.onPrimary,
                 ),
               )
             : Text(

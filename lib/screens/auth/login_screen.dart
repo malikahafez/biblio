@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import '../../theme/app_theme.dart';
 import '../../widgets/auth_header.dart';
 import '../../widgets/labeled_text_field.dart';
 import '../../widgets/primary_button.dart';
@@ -31,7 +32,6 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-  /// Resolves either an email directly or looks up the email associated with a username
   Future<String?> _resolveEmail(String input) async {
     final trimmed = input.trim();
     if (trimmed.contains('@')) return trimmed;
@@ -67,8 +67,6 @@ class _LoginScreenState extends State<LoginScreen> {
         email: email,
         password: _passwordController.text,
       );
-
-      // GoRouter auth listener will automatically redirect to /home
     } on FirebaseAuthException catch (e) {
       setState(() {
         if (e.code == 'user-not-found' ||
@@ -90,8 +88,9 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final muted = context.appColors.textMuted;
+
     return Scaffold(
-      backgroundColor: Colors.white,
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
@@ -131,7 +130,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       suffixIcon: IconButton(
                         icon: Icon(
                           _obscurePassword ? Icons.visibility_off : Icons.visibility,
-                          color: Colors.grey,
+                          color: muted,
                         ),
                         onPressed: () =>
                             setState(() => _obscurePassword = !_obscurePassword),

@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "950732994839",
+    "project_id": "bibli0",
+    "storage_bucket": "bibli0.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:950732994839:android:30f8345656793764e95f52",
+        "android_client_info": {
+          "package_name": "com.example.biblio"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCFbex5uhn36ADIC_v7LErfr6zIlma_WDQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

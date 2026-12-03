@@ -3,6 +3,7 @@ flutter create biblio
 flutter pub add firebase_core firebase_auth cloud_firestore
 flutter pub add hive hive_flutter
 flutter pub add provider
+flutter pub add go_router app_links
 
 flutter run
 
@@ -19,3 +20,8 @@ flutter run
 If those don't work, delete the build folder and the android folder and run:
 flutter create .
 flutter pub get
+
+to test out gorouter deep linking:
+In another terminal run:
+adb shell am start -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d "https://biblio.app/clubs/club_1" com.example.biblio
+adb shell am start -a android.intent.action.VIEW -d "https://biblio.app/reader/s1?issue=3" com.example.biblio

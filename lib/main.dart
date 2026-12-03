@@ -225,7 +225,7 @@ class _MyAppState extends State<MyApp> {
             clubId: club.clubId,
             initialName: club.name,
             initialIsPrivate: club.isPrivate,
-            inviteLink: 'https://pagepace.app/join?clubId=${club.clubId}',
+            inviteLink: 'https://biblio.app/join?clubId=${club.clubId}',
             currentBookTitle: club.bookTitle,
             memberNames: const ['Host', 'Jordan', 'Taylor', 'Sam'],
             isHost: club.isHost,

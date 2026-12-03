@@ -3,3 +3,19 @@ flutter create biblio
 flutter pub add firebase_core firebase_auth cloud_firestore
 flutter pub add hive hive_flutter
 flutter pub add provider
+
+flutter run
+
+To get SHA1 for android fingerprint for firestore:
+cd android
+gradlew.bat signingReport
+
+
+To fix problems with the dependencies or stuck at assembleDebug
+flutter clean
+flutter pub get
+flutter run
+
+If those don't work, delete the build folder and the android folder and run:
+flutter create .
+flutter pub get

@@ -66,7 +66,7 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
   ];
 
   void _shareBookLink() {
-    final link = 'https://pagepace.app/book/${widget.bookId}';
+    final link = 'https://biblio.app/book/${widget.bookId}';
     Clipboard.setData(ClipboardData(text: link));
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('Book link copied: $link')),

@@ -36,7 +36,7 @@ class _BookClubPreviewScreenState extends State<BookClubPreviewScreen> {
   bool _hasJoined = false;
 
   void _shareClubLink() {
-    final link = 'https://pagepace.app/club/${widget.clubId}';
+    final link = 'https://biblio.app/club/${widget.clubId}';
     Clipboard.setData(ClipboardData(text: link));
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('Book club link copied: $link')),

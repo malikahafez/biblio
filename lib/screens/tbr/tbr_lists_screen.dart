@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+
 import '../../theme/app_theme.dart';
 import '../../widgets/page_top_bar.dart';
 import '../../widgets/book_item_card.dart';
@@ -96,10 +97,8 @@ class _TbrListsScreenState extends State<TbrListsScreen> {
                   shrinkWrap: true,
                   physics: const NeverScrollableScrollPhysics(),
                   itemCount: _lists.length,
-                  separatorBuilder: (_, _) => Divider(
-                    height: 1,
-                    color: colorScheme.outlineVariant,
-                  ),
+                  separatorBuilder: (_, _) =>
+                      Divider(height: 1, color: colorScheme.outlineVariant),
                   itemBuilder: (context, index) {
                     final list = _lists[index];
                     return ListTile(
@@ -114,7 +113,8 @@ class _TbrListsScreenState extends State<TbrListsScreen> {
                         Icons.chevron_right,
                         color: colors.textMuted,
                       ),
-                      onTap: () => widget.onSelectList(list['id']!, list['name']!),
+                      onTap: () =>
+                          widget.onSelectList(list['id']!, list['name']!),
                     );
                   },
                 ),
@@ -140,7 +140,7 @@ class TbrListDetailScreen extends StatelessWidget {
   });
 
   void _shareListLink(BuildContext context) {
-    final shareUrl = 'https://pagepace.app/list/$listId';
+    final shareUrl = 'https://biblio.app/list/$listId';
     Clipboard.setData(ClipboardData(text: shareUrl));
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('List link copied to clipboard: $shareUrl')),
@@ -152,7 +152,11 @@ class TbrListDetailScreen extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
 
     final books = [
-      {'id': 'b1', 'title': 'The Great Gatsby', 'author': 'F. Scott Fitzgerald'},
+      {
+        'id': 'b1',
+        'title': 'The Great Gatsby',
+        'author': 'F. Scott Fitzgerald',
+      },
       {'id': 'b2', 'title': 'Jane Eyre', 'author': 'Charlotte Brontë'},
       {'id': 'b3', 'title': '1984', 'author': 'George Orwell'},
     ];

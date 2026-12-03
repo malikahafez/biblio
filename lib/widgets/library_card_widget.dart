@@ -123,7 +123,7 @@ class LibraryCardWidget extends StatelessWidget {
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               itemCount: badgeNames.isEmpty ? 5 : badgeNames.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 12),
+              separatorBuilder: (_, _) => const SizedBox(width: 12),
               itemBuilder: (context, index) {
                 final hasBadge = index < badgeNames.length;
                 final label = hasBadge ? badgeNames[index] : 'Locked Badge';

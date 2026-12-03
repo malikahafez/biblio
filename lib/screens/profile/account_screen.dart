@@ -283,7 +283,7 @@ class _AccountScreenState extends State<AccountScreen> {
               child: ListView.separated(
                 padding: EdgeInsets.zero,
                 itemCount: extraMenuItems.length + 1,
-                separatorBuilder: (_, __) => Divider(
+                separatorBuilder: (_, _) => Divider(
                   height: 1,
                   color: colorScheme.outlineVariant,
                 ),

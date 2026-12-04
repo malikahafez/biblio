@@ -22,6 +22,27 @@ import '../screens/tbr/tbr_lists_screen.dart';
 import '../widgets/discussion_post_card.dart';
 import '../widgets/monthly_issues_chart.dart';
 
+import 'dart:async';
+
+import 'package:firebase_auth/firebase_auth.dart';
+// import 'package:flutter/material.dart';
+// import 'package:go_router/go_router.dart';
+
+class GoRouterRefreshStream extends ChangeNotifier {
+  GoRouterRefreshStream(Stream<dynamic> stream) {
+    notifyListeners();
+    _subscription = stream.asBroadcastStream().listen((_) => notifyListeners());
+  }
+
+  late final StreamSubscription<dynamic> _subscription;
+
+  @override
+  void dispose() {
+    _subscription.cancel();
+    super.dispose();
+  }
+}
+
 class AppRouter {
   AppRouter({
     required this.hideSpoilersByDefault,
@@ -35,6 +56,22 @@ class AppRouter {
       GlobalKey<NavigatorState>(debugLabel: 'biblioRootNav');
 
   late final GoRouter router = GoRouter(
+    refreshListenable: GoRouterRefreshStream(
+      FirebaseAuth.instance.authStateChanges(),
+    ),
+    redirect: (context, state) {
+      final isLoggedIn = FirebaseAuth.instance.currentUser != null;
+      final path = state.matchedLocation;
+      final isAuthRoute = path == '/login' || path == '/signup';
+
+      if (!isLoggedIn && !isAuthRoute) {
+        return '/login';
+      }
+      if (isLoggedIn && isAuthRoute) {
+        return '/home';
+      }
+      return null;
+    },
     navigatorKey: rootNavigatorKey,
     initialLocation: '/home',
     errorBuilder: (context, state) => Scaffold(
@@ -57,16 +94,14 @@ class AppRouter {
       GoRoute(
         path: '/login',
         parentNavigatorKey: rootNavigatorKey,
-        builder: (context, state) => LoginScreen(
-          onNavigateToSignUp: () => context.go('/signup'),
-        ),
+        builder: (context, state) =>
+            LoginScreen(onNavigateToSignUp: () => context.go('/signup')),
       ),
       GoRoute(
         path: '/signup',
         parentNavigatorKey: rootNavigatorKey,
-        builder: (context, state) => SignUpScreen(
-          onNavigateToLogin: () => context.go('/login'),
-        ),
+        builder: (context, state) =>
+            SignUpScreen(onNavigateToLogin: () => context.go('/login')),
       ),
       GoRoute(
         path: '/reader/:bookId',
@@ -188,14 +223,13 @@ class AppRouter {
                 path: '/explore',
                 builder: (context, state) => ExploreScreen(
                   isPremiumUser: true,
-                  onOpenBook: (bookId) =>
-                      context.push('/explore/book/$bookId'),
+                  onOpenBook: (bookId) => context.push('/explore/book/$bookId'),
                   onOpenClubPreview: (clubId) =>
                       context.push('/explore/club/$clubId'),
                   onOpenCollection: (categoryTitle, isBookClub) =>
                       ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Collection: $categoryTitle')),
-                  ),
+                        SnackBar(content: Text('Collection: $categoryTitle')),
+                      ),
                 ),
                 routes: [
                   GoRoute(
@@ -208,8 +242,7 @@ class AppRouter {
                         author: 'Jane Austen',
                         releaseYear: 1813,
                         totalIssues: 30,
-                        summary:
-                            'Serialized classic loaded via deep link or Explore.',
+                        summary: 'Serialized classic loaded via deep link or Explore.',
                         hideSpoilersByDefault: hideSpoilersByDefault,
                       );
                     },
@@ -224,8 +257,7 @@ class AppRouter {
                         memberCount: 24,
                         genre: 'Classics',
                         hostName: 'Alex',
-                        description:
-                            'Weekly serialized issue discussions and reading check-ins.',
+                        description: 'Weekly serialized issue discussions and reading check-ins.',
                       );
                     },
                   ),
@@ -332,8 +364,10 @@ class AppRouter {
                   onCreateClub: () => context.push('/clubs/create'),
                   onSeeAll: (sectionTitle, clubs) =>
                       ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('$sectionTitle (${clubs.length})')),
-                  ),
+                        SnackBar(
+                          content: Text('$sectionTitle (${clubs.length})'),
+                        ),
+                      ),
                 ),
                 routes: [
                   GoRoute(
@@ -346,9 +380,7 @@ class AppRouter {
                       onSubmit: (payload) {
                         context.pop();
                         ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text('Created "${payload.name}"'),
-                          ),
+                          SnackBar(content: Text('Created "${payload.name}"')),
                         );
                       },
                     ),
@@ -361,8 +393,7 @@ class AppRouter {
                         postId: 'post_1',
                         authorName: 'Host',
                         formattedDate: '03/12/2026 17:00',
-                        bodyText:
-                            'Discussion question of the week: What stood out in this issue?',
+                        bodyText: 'Discussion question of the week: What stood out in this issue?',
                         hideSpoilerByDefault: hideSpoilersByDefault,
                         commentCount: 1,
                         postReactions: const {'like': 3, 'heart': 2},

@@ -1,0 +1,180 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import '../models/app_models.dart';
+
+class AuthFirestoreService {
+  final FirebaseAuth _auth;
+  final FirebaseFirestore _db;
+
+  AuthFirestoreService({
+    FirebaseAuth? auth,
+    FirebaseFirestore? firestore,
+  })  : _auth = auth ?? FirebaseAuth.instance,
+        _db = firestore ?? FirebaseFirestore.instance;
+
+  User? get currentFirebaseUser => _auth.currentUser;
+  Stream<User?> get authStateChanges => _auth.authStateChanges();
+
+  late final _usersCol = _db.collection('users');
+  late final _booksCol = _db.collection('books');
+  late final _clubsCol = _db.collection('book_clubs');
+
+  Future<bool> isUsernameAvailable(String username) async {
+    final normalized = username.trim().toLowerCase();
+    if (normalized.isEmpty) return false;
+    final snap = await _usersCol
+        .where('usernameLower', isEqualTo: normalized)
+        .limit(1)
+        .get();
+    return snap.docs.isEmpty;
+  }
+
+  Future<UserCredential> signInWithIdentifier({
+    required String identifier,
+    required String password,
+  }) async {
+    final trimmed = identifier.trim();
+    String? email;
+
+    if (trimmed.contains('@')) {
+      email = trimmed;
+    } else {
+      final query = await _usersCol
+          .where('usernameLower', isEqualTo: trimmed.toLowerCase())
+          .limit(1)
+          .get();
+      if (query.docs.isNotEmpty) {
+        email = query.docs.first.data()['email'] as String?;
+      }
+    }
+
+    if (email == null || email.isEmpty) {
+      throw FirebaseAuthException(
+        code: 'user-not-found',
+        message: 'Incorrect email/username or password.',
+      );
+    }
+
+    return _auth.signInWithEmailAndPassword(
+      email: email,
+      password: password,
+    );
+  }
+
+  Future<AppUser> signUpWithEmail({
+    required String email,
+    required String password,
+    required String username,
+    required DateTime dob,
+    String fullName = '',
+  }) async {
+    final cleanUsername = username.trim();
+    final available = await isUsernameAvailable(cleanUsername);
+    if (!available) {
+      throw FirebaseAuthException(
+        code: 'username-already-in-use',
+        message: 'That username is already taken.',
+      );
+    }
+
+    final cred = await _auth.createUserWithEmailAndPassword(
+      email: email.trim(),
+      password: password,
+    );
+
+    final uid = cred.user!.uid;
+    final profile = AppUser(
+      uid: uid,
+      email: email.trim(),
+      username: cleanUsername,
+      usernameLower: cleanUsername.toLowerCase(),
+      fullName: fullName.trim(),
+      dob: dob,
+      subscriptionStatus: 'free',
+      profileImageUrl: '',
+      createdAt: DateTime.now(),
+    );
+
+    await _usersCol.doc(uid).set(profile.toMap());
+    return profile;
+  }
+
+  Future<UserCredential> signInWithEmail({
+    required String email,
+    required String password,
+  }) {
+    return _auth.signInWithEmailAndPassword(
+      email: email.trim(),
+      password: password,
+    );
+  }
+
+  Future<void> signOut() => _auth.signOut();
+
+  Stream<AppUser?> streamUserProfile(String uid) {
+    return _usersCol.doc(uid).snapshots().map((doc) {
+      if (!doc.exists || doc.data() == null) return null;
+      return AppUser.fromSnapshot(doc);
+    });
+  }
+
+  Future<void> updateSpoilerPreference(String uid, bool hideSpoilers) {
+    return _usersCol.doc(uid).set(
+      {'hideSpoilersByDefault': hideSpoilers},
+      SetOptions(merge: true),
+    );
+  }
+
+  // --- Books (ready for Gutendex population) ---
+
+  Stream<List<BookModel>> streamBooks() {
+    return _booksCol.snapshots().map(
+          (snap) => snap.docs.map(BookModel.fromSnapshot).toList(),
+        );
+  }
+
+  Future<void> upsertBook(BookModel book) {
+    return _booksCol.doc(book.id).set(book.toMap(), SetOptions(merge: true));
+  }
+
+  // --- Serial Reading Progress per User ---
+
+  Stream<List<SerialProgressModel>> streamUserSerialProgress(String uid) {
+    return _usersCol
+        .doc(uid)
+        .collection('serial_progress')
+        .snapshots()
+        .map(
+          (snap) => snap.docs
+              .map((d) => SerialProgressModel.fromMap(d.id, d.data()))
+              .toList(),
+        );
+  }
+
+  Future<void> upsertSerialProgress(
+    String uid,
+    SerialProgressModel entry,
+  ) {
+    return _usersCol
+        .doc(uid)
+        .collection('serial_progress')
+        .doc(entry.bookId)
+        .set(entry.toMap(), SetOptions(merge: true));
+  }
+
+  // --- Book Clubs ---
+
+  Stream<List<BookClubModel>> streamUserClubs(String uid) {
+    return _clubsCol
+        .where('memberIds', arrayContains: uid)
+        .snapshots()
+        .map(
+          (snap) => snap.docs.map(BookClubModel.fromSnapshot).toList(),
+        );
+  }
+
+  Future<String> createBookClub(BookClubModel club) async {
+    final docRef = await _clubsCol.add(club.toMap());
+    return docRef.id;
+  }
+}

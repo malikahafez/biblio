@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
+import '../../services/auth_firestore_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/auth_header.dart';
 import '../../widgets/labeled_text_field.dart';
@@ -53,20 +56,15 @@ class _LoginScreenState extends State<LoginScreen> {
     setState(() => _isLoading = true);
 
     try {
-      final email = await _resolveEmail(_identifierController.text);
-
-      if (email == null) {
-        setState(() {
-          _errorMessage = 'Incorrect username/email or password.';
-          _isLoading = false;
-        });
-        return;
-      }
-
-      await FirebaseAuth.instance.signInWithEmailAndPassword(
-        email: email,
+      final authService = context.read<AuthFirestoreService>();
+      await authService.signInWithIdentifier(
+        identifier: _identifierController.text,
         password: _passwordController.text,
       );
+
+      if (mounted) {
+        context.go('/home');
+      }
     } on FirebaseAuthException catch (e) {
       setState(() {
         if (e.code == 'user-not-found' ||
@@ -79,7 +77,7 @@ class _LoginScreenState extends State<LoginScreen> {
           _errorMessage = 'Login failed. Please check your credentials.';
         }
       });
-    } catch (e) {
+    } catch (_) {
       setState(() => _errorMessage = 'An unexpected error occurred.');
     } finally {
       if (mounted) setState(() => _isLoading = false);

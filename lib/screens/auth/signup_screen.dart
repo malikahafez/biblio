@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
+// import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
+
+import '../../services/auth_firestore_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/auth_header.dart';
 import '../../widgets/labeled_text_field.dart';
@@ -64,15 +68,6 @@ class _SignUpScreenState extends State<SignUpScreen> {
     return age >= 13;
   }
 
-  Future<bool> _isUsernameTaken(String username) async {
-    final query = await FirebaseFirestore.instance
-        .collection('users')
-        .where('usernameLower', isEqualTo: username.trim().toLowerCase())
-        .limit(1)
-        .get();
-    return query.docs.isNotEmpty;
-  }
-
   Future<void> _handleSignUp() async {
     setState(() => _errorMessage = null);
     if (!_formKey.currentState!.validate()) return;
@@ -87,36 +82,22 @@ class _SignUpScreenState extends State<SignUpScreen> {
     setState(() => _isLoading = true);
 
     try {
-      final username = _usernameController.text.trim();
-      final email = _emailController.text.trim();
-      final password = _passwordController.text;
-
-      if (await _isUsernameTaken(username)) {
-        setState(() {
-          _errorMessage = 'That username is already taken. Please choose another.';
-          _isLoading = false;
-        });
-        return;
-      }
-
-      final cred = await FirebaseAuth.instance.createUserWithEmailAndPassword(
-        email: email,
-        password: password,
+      final authService = context.read<AuthFirestoreService>();
+      await authService.signUpWithEmail(
+        email: _emailController.text.trim(),
+        password: _passwordController.text,
+        username: _usernameController.text.trim(),
+        dob: _selectedDob!,
       );
 
-      await FirebaseFirestore.instance.collection('users').doc(cred.user!.uid).set({
-        'uid': cred.user!.uid,
-        'username': username,
-        'usernameLower': username.toLowerCase(),
-        'email': email,
-        'dob': Timestamp.fromDate(_selectedDob!),
-        'subscriptionStatus': 'free',
-        'profileImageUrl': '',
-        'createdAt': FieldValue.serverTimestamp(),
-      });
+      if (mounted) {
+        context.go('/home');
+      }
     } on FirebaseAuthException catch (e) {
       setState(() {
-        if (e.code == 'email-already-in-use') {
+        if (e.code == 'username-already-in-use') {
+          _errorMessage = 'That username is already taken. Please choose another.';
+        } else if (e.code == 'email-already-in-use') {
           _errorMessage = 'An account already exists with that email address.';
         } else if (e.code == 'weak-password') {
           _errorMessage = 'Password is too weak. Use at least 6 characters.';
@@ -126,7 +107,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
           _errorMessage = e.message ?? 'Sign up failed. Please try again.';
         }
       });
-    } catch (e) {
+    } catch (_) {
       setState(() => _errorMessage = 'An unexpected error occurred. Please try again.');
     } finally {
       if (mounted) setState(() => _isLoading = false);

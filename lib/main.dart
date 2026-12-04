@@ -8,8 +8,8 @@ import 'firebase_options.dart';
 import 'providers/theme_provider.dart';
 
 import 'router/app_router.dart';
+import 'services/auth_firestore_service.dart';
 import 'theme/app_theme.dart';
-
 
 // import 'screens/auth/login_screen.dart';
 // import 'screens/auth/signup_screen.dart';
@@ -48,8 +48,11 @@ void main() async {
   await Hive.openBox('settingsBox');
 
   runApp(
-    ChangeNotifierProvider(
-      create: (_) => ThemeProvider(),
+    MultiProvider(
+      providers: [
+        ChangeNotifierProvider(create: (_) => ThemeProvider()),
+        Provider<AuthFirestoreService>(create: (_) => AuthFirestoreService()),
+      ],
       child: const MyApp(),
     ),
   );
@@ -99,336 +102,336 @@ class _MyAppState extends State<MyApp> {
   }
 }
 
-  // void _push(Widget screen) {
-  //   _navKey.currentState?.push(
-  //     MaterialPageRoute(builder: (_) => screen),
-  //   );
-  // }
+// void _push(Widget screen) {
+//   _navKey.currentState?.push(
+//     MaterialPageRoute(builder: (_) => screen),
+//   );
+// }
 
-  // void _openAuthFlow() {
-  //   _push(
-  //     LoginScreen(
-  //       onNavigateToSignUp: () {
-  //         _navKey.currentState?.pushReplacement(
-  //           MaterialPageRoute(
-  //             builder: (_) => SignUpScreen(
-  //               onNavigateToLogin: () => _openAuthFlow(),
-  //             ),
-  //           ),
-  //         );
-  //       },
-  //     ),
-  //   );
-  // }
+// void _openAuthFlow() {
+//   _push(
+//     LoginScreen(
+//       onNavigateToSignUp: () {
+//         _navKey.currentState?.pushReplacement(
+//           MaterialPageRoute(
+//             builder: (_) => SignUpScreen(
+//               onNavigateToLogin: () => _openAuthFlow(),
+//             ),
+//           ),
+//         );
+//       },
+//     ),
+//   );
+// }
 
-  // void _openReader({
-  //   required String bookTitle,
-  //   int issueNumber = 1,
-  //   int totalIssues = 24,
-  // }) {
-  //   _push(
-  //     ReadingModeScreen(
-  //       bookTitle: bookTitle,
-  //       currentIssue: issueNumber,
-  //       totalIssues: totalIssues,
-  //       hasNextIssueAvailable: issueNumber < totalIssues,
-  //       isPremiumUser: true,
-  //       issueContent:
-  //           'Sample issue text for "$bookTitle" (Issue $issueNumber of $totalIssues).\n\n'
-  //           'Scroll through this issue to watch the bottom reading progress bar fill up. '
-  //           'Tap the gear icon in the top-right bar to customize reader theme, font family, '
-  //           'font size, line height, and margin width.',
-  //       onNavigateToIssue: (targetIssue) {
-  //         _navKey.currentState?.pop();
-  //         _openReader(
-  //           bookTitle: bookTitle,
-  //           issueNumber: targetIssue,
-  //           totalIssues: totalIssues,
-  //         );
-  //       },
-  //     ),
-  //   );
-  // }
+// void _openReader({
+//   required String bookTitle,
+//   int issueNumber = 1,
+//   int totalIssues = 24,
+// }) {
+//   _push(
+//     ReadingModeScreen(
+//       bookTitle: bookTitle,
+//       currentIssue: issueNumber,
+//       totalIssues: totalIssues,
+//       hasNextIssueAvailable: issueNumber < totalIssues,
+//       isPremiumUser: true,
+//       issueContent:
+//           'Sample issue text for "$bookTitle" (Issue $issueNumber of $totalIssues).\n\n'
+//           'Scroll through this issue to watch the bottom reading progress bar fill up. '
+//           'Tap the gear icon in the top-right bar to customize reader theme, font family, '
+//           'font size, line height, and margin width.',
+//       onNavigateToIssue: (targetIssue) {
+//         _navKey.currentState?.pop();
+//         _openReader(
+//           bookTitle: bookTitle,
+//           issueNumber: targetIssue,
+//           totalIssues: totalIssues,
+//         );
+//       },
+//     ),
+//   );
+// }
 
-  // void _openSerialDetail(SerialLibraryEntry entry) {
-  //   _push(
-  //     SerialDetailScreen(
-  //       bookId: entry.bookId,
-  //       title: entry.title,
-  //       author: entry.author,
-  //       releaseYear: 1813,
-  //       overallProgress: entry.progress,
-  //       isPremiumUser: true,
-  //       issues: const [
-  //         SerialIssueItem(
-  //           issueNumber: 1,
-  //           title: 'Opening Dispatch',
-  //           progress: 1.0,
-  //           isCompleted: true,
-  //         ),
-  //         SerialIssueItem(
-  //           issueNumber: 2,
-  //           title: 'Evening Arrival',
-  //           progress: 0.56,
-  //           isCompleted: false,
-  //         ),
-  //         SerialIssueItem(
-  //           issueNumber: 3,
-  //           title: 'Letters & Plans',
-  //           progress: 0.0,
-  //           isCompleted: false,
-  //           isAvailable: false,
-  //         ),
-  //       ],
-  //       onOpenIssue: (issueNum) => _openReader(
-  //         bookTitle: entry.title,
-  //         issueNumber: issueNum,
-  //       ),
-  //       onDeleteSerial: () => _navKey.currentState?.pop(),
-  //     ),
-  //   );
-  // }
+// void _openSerialDetail(SerialLibraryEntry entry) {
+//   _push(
+//     SerialDetailScreen(
+//       bookId: entry.bookId,
+//       title: entry.title,
+//       author: entry.author,
+//       releaseYear: 1813,
+//       overallProgress: entry.progress,
+//       isPremiumUser: true,
+//       issues: const [
+//         SerialIssueItem(
+//           issueNumber: 1,
+//           title: 'Opening Dispatch',
+//           progress: 1.0,
+//           isCompleted: true,
+//         ),
+//         SerialIssueItem(
+//           issueNumber: 2,
+//           title: 'Evening Arrival',
+//           progress: 0.56,
+//           isCompleted: false,
+//         ),
+//         SerialIssueItem(
+//           issueNumber: 3,
+//           title: 'Letters & Plans',
+//           progress: 0.0,
+//           isCompleted: false,
+//           isAvailable: false,
+//         ),
+//       ],
+//       onOpenIssue: (issueNum) => _openReader(
+//         bookTitle: entry.title,
+//         issueNumber: issueNum,
+//       ),
+//       onDeleteSerial: () => _navKey.currentState?.pop(),
+//     ),
+//   );
+// }
 
-  // DiscussionPostCard _samplePost({
-  //   required String postId,
-  //   required String authorName,
-  //   required String bodyText,
-  //   bool containsSpoiler = false,
-  // }) {
-  //   final postReactions = <String, int>{'like': 4, 'heart': 2, 'wow': 1, 'smile': 0};
-  //   final commentReactions = <String, int>{'like': 1, 'heart': 1, 'wow': 0, 'smile': 0};
+// DiscussionPostCard _samplePost({
+//   required String postId,
+//   required String authorName,
+//   required String bodyText,
+//   bool containsSpoiler = false,
+// }) {
+//   final postReactions = <String, int>{'like': 4, 'heart': 2, 'wow': 1, 'smile': 0};
+//   final commentReactions = <String, int>{'like': 1, 'heart': 1, 'wow': 0, 'smile': 0};
 
-  //   return DiscussionPostCard(
-  //     postId: postId,
-  //     authorName: authorName,
-  //     formattedDate: '03/12/2026 17:00',
-  //     bodyText: bodyText,
-  //     containsSpoiler: containsSpoiler,
-  //     hideSpoilerByDefault: _hideSpoilersByDefault,
-  //     commentCount: 2,
-  //     postReactions: postReactions,
-  //     previewComments: [
-  //       DiscussionCommentItem(
-  //         id: 'c1',
-  //         authorName: 'Jordan',
-  //         formattedDate: '03/12/2026 17:12',
-  //         text: 'Great question — I loved how the pacing built up here.',
-  //         reactions: commentReactions,
-  //       ),
-  //     ],
-  //     onReactPost: (_) {},
-  //     onReactComment: (_, _) {},
-  //     onReply: (_) {},
-  //   );
-  // }
+//   return DiscussionPostCard(
+//     postId: postId,
+//     authorName: authorName,
+//     formattedDate: '03/12/2026 17:00',
+//     bodyText: bodyText,
+//     containsSpoiler: containsSpoiler,
+//     hideSpoilerByDefault: _hideSpoilersByDefault,
+//     commentCount: 2,
+//     postReactions: postReactions,
+//     previewComments: [
+//       DiscussionCommentItem(
+//         id: 'c1',
+//         authorName: 'Jordan',
+//         formattedDate: '03/12/2026 17:12',
+//         text: 'Great question — I loved how the pacing built up here.',
+//         reactions: commentReactions,
+//       ),
+//     ],
+//     onReactPost: (_) {},
+//     onReactComment: (_, _) {},
+//     onReply: (_) {},
+//   );
+// }
 
-  // void _openClubDetail(BookClubListItem club) {
-  //   final latestPost = _samplePost(
-  //     postId: 'p1',
-  //     authorName: 'Host',
-  //     bodyText:
-  //         'Hey guys, here’s your discussion question of the week:\n\n'
-  //         'What do you think the main character’s motivations were in this issue?',
-  //   );
+// void _openClubDetail(BookClubListItem club) {
+//   final latestPost = _samplePost(
+//     postId: 'p1',
+//     authorName: 'Host',
+//     bodyText:
+//         'Hey guys, here’s your discussion question of the week:\n\n'
+//         'What do you think the main character’s motivations were in this issue?',
+//   );
 
-  //   _push(
-  //     BookClubDetailScreen(
-  //       clubId: club.clubId,
-  //       clubName: club.name,
-  //       bookId: 'b1',
-  //       bookTitle: club.bookTitle,
-  //       readingProgress: 0.42,
-  //       hideSpoilersByDefault: _hideSpoilersByDefault,
-  //       latestPost: latestPost,
-  //       onOpenReader: () => _openReader(bookTitle: club.bookTitle),
-  //       onStartReply: (_) {},
-  //       onSeeAllDiscussions: () => _push(
-  //         DiscussionFeedScreen(
-  //           clubId: club.clubId,
-  //           isHost: club.isHost,
-  //           posts: [
-  //             latestPost,
-  //             _samplePost(
-  //               postId: 'p2',
-  //               authorName: 'Host',
-  //               bodyText: 'Spoiler thoughts on the ending of Issue 12.',
-  //               containsSpoiler: true,
-  //             ),
-  //           ],
-  //         ),
-  //       ),
-  //       onOpenSettings: () => _push(
-  //         BookClubSettingsScreen(
-  //           clubId: club.clubId,
-  //           initialName: club.name,
-  //           initialIsPrivate: club.isPrivate,
-  //           inviteLink: 'https://biblio.app/join?clubId=${club.clubId}',
-  //           currentBookTitle: club.bookTitle,
-  //           memberNames: const ['Host', 'Jordan', 'Taylor', 'Sam'],
-  //           isHost: club.isHost,
-  //           onLeaveClub: () => _navKey.currentState?.pop(),
-  //         ),
-  //       ),
-  //     ),
-  //   );
-  // }
+//   _push(
+//     BookClubDetailScreen(
+//       clubId: club.clubId,
+//       clubName: club.name,
+//       bookId: 'b1',
+//       bookTitle: club.bookTitle,
+//       readingProgress: 0.42,
+//       hideSpoilersByDefault: _hideSpoilersByDefault,
+//       latestPost: latestPost,
+//       onOpenReader: () => _openReader(bookTitle: club.bookTitle),
+//       onStartReply: (_) {},
+//       onSeeAllDiscussions: () => _push(
+//         DiscussionFeedScreen(
+//           clubId: club.clubId,
+//           isHost: club.isHost,
+//           posts: [
+//             latestPost,
+//             _samplePost(
+//               postId: 'p2',
+//               authorName: 'Host',
+//               bodyText: 'Spoiler thoughts on the ending of Issue 12.',
+//               containsSpoiler: true,
+//             ),
+//           ],
+//         ),
+//       ),
+//       onOpenSettings: () => _push(
+//         BookClubSettingsScreen(
+//           clubId: club.clubId,
+//           initialName: club.name,
+//           initialIsPrivate: club.isPrivate,
+//           inviteLink: 'https://biblio.app/join?clubId=${club.clubId}',
+//           currentBookTitle: club.bookTitle,
+//           memberNames: const ['Host', 'Jordan', 'Taylor', 'Sam'],
+//           isHost: club.isHost,
+//           onLeaveClub: () => _navKey.currentState?.pop(),
+//         ),
+//       ),
+//     ),
+//   );
+// }
 
-  // @override
-  // Widget build(BuildContext context) {
-  //   final themeProvider = context.watch<ThemeProvider>();
+// @override
+// Widget build(BuildContext context) {
+//   final themeProvider = context.watch<ThemeProvider>();
 
-  //   final sampleSerials = const [
-  //     SerialLibraryEntry(
-  //       bookId: 's1',
-  //       title: 'Pride and Prejudice',
-  //       author: 'Jane Austen',
-  //       status: 'subscribed',
-  //       progress: 0.42,
-  //     ),
-  //     SerialLibraryEntry(
-  //       bookId: 's2',
-  //       title: 'Dracula',
-  //       author: 'Bram Stoker',
-  //       status: 'paused',
-  //       progress: 0.25,
-  //     ),
-  //     SerialLibraryEntry(
-  //       bookId: 's3',
-  //       title: 'The Great Gatsby',
-  //       author: 'F. Scott Fitzgerald',
-  //       status: 'completed',
-  //       progress: 1.0,
-  //     ),
-  //   ];
+//   final sampleSerials = const [
+//     SerialLibraryEntry(
+//       bookId: 's1',
+//       title: 'Pride and Prejudice',
+//       author: 'Jane Austen',
+//       status: 'subscribed',
+//       progress: 0.42,
+//     ),
+//     SerialLibraryEntry(
+//       bookId: 's2',
+//       title: 'Dracula',
+//       author: 'Bram Stoker',
+//       status: 'paused',
+//       progress: 0.25,
+//     ),
+//     SerialLibraryEntry(
+//       bookId: 's3',
+//       title: 'The Great Gatsby',
+//       author: 'F. Scott Fitzgerald',
+//       status: 'completed',
+//       progress: 1.0,
+//     ),
+//   ];
 
-  //   final participatingClubs = const [
-  //     BookClubListItem(
-  //       clubId: 'club_1',
-  //       name: 'Cool Book Club',
-  //       bookTitle: 'Pride and Prejudice',
-  //       rating: 4,
-  //       isHost: false,
-  //     ),
-  //   ];
+//   final participatingClubs = const [
+//     BookClubListItem(
+//       clubId: 'club_1',
+//       name: 'Cool Book Club',
+//       bookTitle: 'Pride and Prejudice',
+//       rating: 4,
+//       isHost: false,
+//     ),
+//   ];
 
-  //   final hostedClubs = const [
-  //     BookClubListItem(
-  //       clubId: 'club_2',
-  //       name: 'Evening Classics',
-  //       bookTitle: 'Dracula',
-  //       rating: 5,
-  //       isPrivate: true,
-  //       isHost: true,
-  //     ),
-  //   ];
+//   final hostedClubs = const [
+//     BookClubListItem(
+//       clubId: 'club_2',
+//       name: 'Evening Classics',
+//       bookTitle: 'Dracula',
+//       rating: 5,
+//       isPrivate: true,
+//       isHost: true,
+//     ),
+//   ];
 
-  //   final tabPages = <Widget>[
-  //     // 0: Home
-  //     HomePageScreen(
-  //       onOpenExplore: () {},
-  //       onOpenReader: (bookId) => _openReader(bookTitle: 'Pride and Prejudice'),
-  //       onOpenAllNotifications: () => _push(const NotificationsScreen()),
-  //       onOpenTbrLists: () => _push(
-  //         TbrListsScreen(
-  //           onSelectList: (listId, listName) => _push(
-  //             TbrListDetailScreen(
-  //               listId: listId,
-  //               listName: listName,
-  //               onSelectBook: (bId) => _openReader(bookTitle: 'Book $bId'),
-  //             ),
-  //           ),
-  //         ),
-  //       ),
-  //     ),
-  //     // 1: Explore
-  //     ExploreScreen(
-  //       isPremiumUser: true,
-  //       onOpenBook: (bookId) => _push(
-  //         BookDetailScreen(
-  //           bookId: bookId,
-  //           title: 'Pride and Prejudice',
-  //           author: 'Jane Austen',
-  //           releaseYear: 1813,
-  //           totalIssues: 30,
-  //           summary:
-  //               'A classic novel of manners, family, and romance delivered in bite-sized daily issues.',
-  //           hideSpoilersByDefault: _hideSpoilersByDefault,
-  //         ),
-  //       ),
-  //       onOpenClubPreview: (clubId) => _push(
-  //         BookClubPreviewScreen(
-  //           clubId: clubId,
-  //           clubName: 'Awesome Book Club',
-  //           memberCount: 28,
-  //           genre: 'Classics',
-  //           hostName: 'Alex',
-  //           description:
-  //               'Daily serialized reading with friendly weekly discussion prompts.',
-  //         ),
-  //       ),
-  //       onOpenCollection: (categoryTitle, isBookClub) {
-  //         ScaffoldMessenger.of(_navKey.currentContext!).showSnackBar(
-  //           SnackBar(content: Text('Opened: $categoryTitle')),
-  //         );
-  //       },
-  //     ),
-  //     // 2: Read (My Serials)
-  //     MySerialsScreen(
-  //       entries: sampleSerials,
-  //       onSelectSerial: _openSerialDetail,
-  //     ),
-  //     // 3: Book Clubs
-  //     MyBookClubsScreen(
-  //       participatingClubs: participatingClubs,
-  //       hostedClubs: hostedClubs,
-  //       onSelectClub: _openClubDetail,
-  //       onCreateClub: () => _push(
-  //         CreateBookClubScreen(
-  //           availableBooks: const [
-  //             {'id': 'b1', 'title': 'Pride and Prejudice'},
-  //             {'id': 'b2', 'title': 'Dracula'},
-  //           ],
-  //           onSubmit: (payload) {
-  //             _navKey.currentState?.pop();
-  //             ScaffoldMessenger.of(_navKey.currentContext!).showSnackBar(
-  //               SnackBar(content: Text('Created club "${payload.name}"')),
-  //             );
-  //           },
-  //         ),
-  //       ),
-  //       onSeeAll: (sectionTitle, clubs) {
-  //         ScaffoldMessenger.of(_navKey.currentContext!).showSnackBar(
-  //           SnackBar(content: Text('$sectionTitle (${clubs.length})')),
-  //         );
-  //       },
-  //     ),
-  //     // 4: Account & Settings
-  //     AccountScreen(
-  //       username: 'harryPotter',
-  //       fullName: 'Harry Potter',
-  //       email: 'hp@hogwarts.com',
-  //       joinedDate: '01/09/2025',
-  //       clubsJoinedCount: participatingClubs.length + hostedClubs.length,
-  //       badgeNames: const ['7-Day Streak', 'First Club', 'Night Owl'],
-  //       hideSpoilersByDefault: _hideSpoilersByDefault,
-  //       onHideSpoilersChanged: (val) =>
-  //           setState(() => _hideSpoilersByDefault = val),
-  //       monthlyStats: const [
-  //         MonthlyIssuePoint(label: 'Aug', issuesRead: 10),
-  //         MonthlyIssuePoint(label: 'Sep', issuesRead: 18),
-  //         MonthlyIssuePoint(label: 'Oct', issuesRead: 24),
-  //         MonthlyIssuePoint(label: 'Nov', issuesRead: 33),
-  //       ],
-  //       onLogout: _openAuthFlow,
-  //     ),
-  //   ];
+//   final tabPages = <Widget>[
+//     // 0: Home
+//     HomePageScreen(
+//       onOpenExplore: () {},
+//       onOpenReader: (bookId) => _openReader(bookTitle: 'Pride and Prejudice'),
+//       onOpenAllNotifications: () => _push(const NotificationsScreen()),
+//       onOpenTbrLists: () => _push(
+//         TbrListsScreen(
+//           onSelectList: (listId, listName) => _push(
+//             TbrListDetailScreen(
+//               listId: listId,
+//               listName: listName,
+//               onSelectBook: (bId) => _openReader(bookTitle: 'Book $bId'),
+//             ),
+//           ),
+//         ),
+//       ),
+//     ),
+//     // 1: Explore
+//     ExploreScreen(
+//       isPremiumUser: true,
+//       onOpenBook: (bookId) => _push(
+//         BookDetailScreen(
+//           bookId: bookId,
+//           title: 'Pride and Prejudice',
+//           author: 'Jane Austen',
+//           releaseYear: 1813,
+//           totalIssues: 30,
+//           summary:
+//               'A classic novel of manners, family, and romance delivered in bite-sized daily issues.',
+//           hideSpoilersByDefault: _hideSpoilersByDefault,
+//         ),
+//       ),
+//       onOpenClubPreview: (clubId) => _push(
+//         BookClubPreviewScreen(
+//           clubId: clubId,
+//           clubName: 'Awesome Book Club',
+//           memberCount: 28,
+//           genre: 'Classics',
+//           hostName: 'Alex',
+//           description:
+//               'Daily serialized reading with friendly weekly discussion prompts.',
+//         ),
+//       ),
+//       onOpenCollection: (categoryTitle, isBookClub) {
+//         ScaffoldMessenger.of(_navKey.currentContext!).showSnackBar(
+//           SnackBar(content: Text('Opened: $categoryTitle')),
+//         );
+//       },
+//     ),
+//     // 2: Read (My Serials)
+//     MySerialsScreen(
+//       entries: sampleSerials,
+//       onSelectSerial: _openSerialDetail,
+//     ),
+//     // 3: Book Clubs
+//     MyBookClubsScreen(
+//       participatingClubs: participatingClubs,
+//       hostedClubs: hostedClubs,
+//       onSelectClub: _openClubDetail,
+//       onCreateClub: () => _push(
+//         CreateBookClubScreen(
+//           availableBooks: const [
+//             {'id': 'b1', 'title': 'Pride and Prejudice'},
+//             {'id': 'b2', 'title': 'Dracula'},
+//           ],
+//           onSubmit: (payload) {
+//             _navKey.currentState?.pop();
+//             ScaffoldMessenger.of(_navKey.currentContext!).showSnackBar(
+//               SnackBar(content: Text('Created club "${payload.name}"')),
+//             );
+//           },
+//         ),
+//       ),
+//       onSeeAll: (sectionTitle, clubs) {
+//         ScaffoldMessenger.of(_navKey.currentContext!).showSnackBar(
+//           SnackBar(content: Text('$sectionTitle (${clubs.length})')),
+//         );
+//       },
+//     ),
+//     // 4: Account & Settings
+//     AccountScreen(
+//       username: 'harryPotter',
+//       fullName: 'Harry Potter',
+//       email: 'hp@hogwarts.com',
+//       joinedDate: '01/09/2025',
+//       clubsJoinedCount: participatingClubs.length + hostedClubs.length,
+//       badgeNames: const ['7-Day Streak', 'First Club', 'Night Owl'],
+//       hideSpoilersByDefault: _hideSpoilersByDefault,
+//       onHideSpoilersChanged: (val) =>
+//           setState(() => _hideSpoilersByDefault = val),
+//       monthlyStats: const [
+//         MonthlyIssuePoint(label: 'Aug', issuesRead: 10),
+//         MonthlyIssuePoint(label: 'Sep', issuesRead: 18),
+//         MonthlyIssuePoint(label: 'Oct', issuesRead: 24),
+//         MonthlyIssuePoint(label: 'Nov', issuesRead: 33),
+//       ],
+//       onLogout: _openAuthFlow,
+//     ),
+//   ];
 
-  //   return MaterialApp(
-  //     navigatorKey: _navKey,
-  //     title: 'Biblio',
-  //     theme: AppTheme.lightTheme,
-  //     darkTheme: AppTheme.darkTheme,
-  //     themeMode: themeProvider.themeMode,
-  //     home: MainShell(tabPages: tabPages),
-  //   );
-  // }
+//   return MaterialApp(
+//     navigatorKey: _navKey,
+//     title: 'Biblio',
+//     theme: AppTheme.lightTheme,
+//     darkTheme: AppTheme.darkTheme,
+//     themeMode: themeProvider.themeMode,
+//     home: MainShell(tabPages: tabPages),
+//   );
+// }

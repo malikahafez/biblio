@@ -32,11 +32,13 @@ class SerialDetailScreen extends StatefulWidget {
   final bool initialPaused;
   final TimeOfDay initialReleaseTime;
   final bool isPremiumUser;
+  final bool isPaused;
   final Function(int issueNumber) onOpenIssue;
   final ValueChanged<bool>? onPauseToggled;
   final ValueChanged<TimeOfDay>? onScheduleChanged;
   final VoidCallback? onAddToTbrAndPause;
   final VoidCallback? onDeleteSerial;
+  final int highestDownloadedIssue;
 
   const SerialDetailScreen({
     super.key,
@@ -47,6 +49,7 @@ class SerialDetailScreen extends StatefulWidget {
     this.coverUrl,
     required this.overallProgress,
     required this.issues,
+    this.isPaused = false,
     this.initialPaused = false,
     this.initialReleaseTime = const TimeOfDay(hour: 8, minute: 0),
     this.isPremiumUser = false,
@@ -55,6 +58,7 @@ class SerialDetailScreen extends StatefulWidget {
     this.onScheduleChanged,
     this.onAddToTbrAndPause,
     this.onDeleteSerial,
+    this.highestDownloadedIssue = 1,
   });
 
   @override
@@ -63,13 +67,13 @@ class SerialDetailScreen extends StatefulWidget {
 
 class _SerialDetailScreenState extends State<SerialDetailScreen> {
   int _selectedTab = 0; // 0: Unread, 1: All Issues, 2: Settings
-  late bool _isPaused;
+  late bool isPaused;
   late TimeOfDay _releaseTime;
 
   @override
   void initState() {
     super.initState();
-    _isPaused = widget.initialPaused;
+    isPaused = widget.initialPaused;
     _releaseTime = widget.initialReleaseTime;
   }
 
@@ -268,10 +272,10 @@ class _SerialDetailScreenState extends State<SerialDetailScreen> {
                                     color: colorScheme.onSurface,
                                   ),
                                   title: const Text('Pause serial'),
-                                  value: _isPaused,
+                                  value: isPaused,
                                   activeThumbColor: colorScheme.primary,
                                   onChanged: (val) {
-                                    setState(() => _isPaused = val);
+                                    setState(() => isPaused = val);
                                     widget.onPauseToggled?.call(val);
                                   },
                                 ),
@@ -286,7 +290,7 @@ class _SerialDetailScreenState extends State<SerialDetailScreen> {
                                   ),
                                   title: const Text('Add to TBR & pause'),
                                   onTap: () {
-                                    setState(() => _isPaused = true);
+                                    setState(() => isPaused = true);
                                     widget.onAddToTbrAndPause?.call();
                                   },
                                 ),

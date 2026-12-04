@@ -4,6 +4,7 @@ flutter pub add firebase_core firebase_auth cloud_firestore
 flutter pub add hive hive_flutter
 flutter pub add provider
 flutter pub add go_router app_links
+flutter pub add http
 
 flutter run
 

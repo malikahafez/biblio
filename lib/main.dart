@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:hive_flutter/hive_flutter.dart';
@@ -6,7 +7,8 @@ import 'package:provider/provider.dart';
 
 import 'firebase_options.dart';
 import 'providers/theme_provider.dart';
-
+import 'services/serial_cache_service.dart';
+import 'services/serial_importer_and_delivery_service.dart';
 import 'router/app_router.dart';
 import 'services/auth_firestore_service.dart';
 import 'theme/app_theme.dart';
@@ -46,12 +48,26 @@ void main() async {
 
   await Hive.initFlutter();
   await Hive.openBox('settingsBox');
+  await Hive.openBox('serialIssuesCacheBox');
 
+  final authService = AuthFirestoreService();
+  final serialService = SerialImporterAndDeliveryService();
+  final currentUser = FirebaseAuth.instance.currentUser;
+  if (currentUser != null) {
+    await serialService.syncScheduledDeliveries(currentUser.uid);
+  }
+  try {
+  await serialService.importCatalogFromGutendex(maxBooksToImport: 5);
+} catch (e) {
+  debugPrint('[Main] Gutendex initial import skipped due to error: $e');
+}
   runApp(
     MultiProvider(
       providers: [
         ChangeNotifierProvider(create: (_) => ThemeProvider()),
-        Provider<AuthFirestoreService>(create: (_) => AuthFirestoreService()),
+        Provider<AuthFirestoreService>.value(value: authService),
+        Provider<SerialImporterAndDeliveryService>.value(value: serialService),
+        Provider<SerialCacheService>(create: (_) => SerialCacheService()),
       ],
       child: const MyApp(),
     ),
@@ -69,14 +85,22 @@ class _MyAppState extends State<MyApp> {
   // final GlobalKey<NavigatorState> _navKey = GlobalKey<NavigatorState>();
   // bool _hideSpoilersByDefault = true;
 
-  late AppRouter _appRouter;
+  late final AppRouter _appRouter;
 
   @override
   void initState() {
     super.initState();
+    final authService = context.read<AuthFirestoreService>();
+    final serialService = context.read<SerialImporterAndDeliveryService>();
     _appRouter = AppRouter(
       authService: context.read<AuthFirestoreService>(),
+      serialService: context.read<SerialImporterAndDeliveryService>(),
+      cacheService: context.read<SerialCacheService>(),
     );
+    final uid = authService.currentFirebaseUser?.uid;
+    if (uid != null && uid.isNotEmpty) {
+      serialService.syncScheduledDeliveries(uid);
+    }
   }
 
   @override

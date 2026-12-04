@@ -8,7 +8,14 @@ class ReadingModeScreen extends StatefulWidget {
   final String issueContent;
   final bool hasNextIssueAvailable;
   final bool isPremiumUser;
+  final bool isPaused;
+  final int intervalHours;
+  final int preferredDeliveryHour;
   final Function(int targetIssue) onNavigateToIssue;
+  final ValueChanged<bool>? onTogglePause;
+  final Future<void> Function(int intervalHours, int preferredHour)?
+      onSaveCustomSchedule;
+  final Future<void> Function()? onDeleteSerial;
 
   const ReadingModeScreen({
     super.key,
@@ -18,7 +25,13 @@ class ReadingModeScreen extends StatefulWidget {
     required this.issueContent,
     required this.hasNextIssueAvailable,
     this.isPremiumUser = false,
+    this.isPaused = false,
+    this.intervalHours = 24,
+    this.preferredDeliveryHour = 9,
     required this.onNavigateToIssue,
+    this.onTogglePause,
+    this.onSaveCustomSchedule,
+    this.onDeleteSerial,
   });
 
   @override

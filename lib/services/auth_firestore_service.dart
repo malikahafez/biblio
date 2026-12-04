@@ -141,6 +141,27 @@ class AuthFirestoreService {
     return _booksCol.doc(book.id).set(book.toMap(), SetOptions(merge: true));
   }
 
+  Stream<List> streamBookIssues(String bookId) {
+    return _booksCol
+        .doc(bookId)
+        .collection('issues')
+        .orderBy('issueNumber')
+        .snapshots()
+        .map((snap) => snap.docs.map((d) => d.data()).toList());
+  }
+
+  Stream streamUserSerialSchedule(
+    String uid,
+    String bookId,
+  ) {
+    return _usersCol
+        .doc(uid)
+        .collection('serial_schedules')
+        .doc(bookId)
+        .snapshots()
+        .map((doc) => doc.data());
+  }
+
   // --- Serial Reading Progress per User ---
 
   Stream<List<SerialProgressModel>> streamUserSerialProgress(String uid) {

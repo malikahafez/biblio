@@ -1,0 +1,359 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/material.dart';
+import '../models/app_models.dart';
+import '../models/serial_issue_model.dart';
+import 'gutendex_service.dart';
+import 'serial_cache_service.dart';
+import 'serial_splitter_service.dart';
+
+class OfflineIssueUnavailableException implements Exception {
+  final String message;
+  const OfflineIssueUnavailableException(this.message);
+
+  @override
+  String toString() => message;
+}
+
+class SerialImporterAndDeliveryService {
+  SerialImporterAndDeliveryService({
+    FirebaseFirestore? firestore,
+    GutendexService? gutendexService,
+    SerialSplitterService? splitterService,
+    SerialCacheService? cacheService,
+  })  : _db = firestore ?? FirebaseFirestore.instance,
+        _gutendex = gutendexService ?? GutendexService(),
+        _splitter = splitterService ?? const SerialSplitterService(),
+        _cache = cacheService ?? SerialCacheService();
+
+  final FirebaseFirestore _db;
+  final GutendexService _gutendex;
+  final SerialSplitterService _splitter;
+  final SerialCacheService _cache;
+
+  late final _booksCol = _db.collection('books');
+  late final _usersCol = _db.collection('users');
+
+  /// 1. Populates Firestore `books` + `books/{bookId}/issues` from Gutendex API.
+  /// 1. Populates Firestore `books` + `books/{bookId}/issues` from Gutendex API.
+  Future importCatalogFromGutendex({
+    String? searchQuery,
+    String? topic,
+    int page = 1,
+    int maxBooksToImport = 5,
+  }) async {
+    debugPrint(
+      '[GutendexImporter] Starting catalog import '
+      '(searchQuery: $searchQuery, topic: $topic, page: $page, maxBooks: $maxBooksToImport)',
+    );
+
+    final List dtos;
+    try {
+      debugPrint('[GutendexImporter] Requesting book list from Gutendex API...');
+      dtos = await _gutendex.fetchBooks(
+        searchQuery: searchQuery,
+        topic: topic,
+        page: page,
+      );
+      debugPrint('[GutendexImporter] Fetched ${dtos.length} candidate books from Gutendex.');
+    } catch (e, stack) {
+      debugPrint('[GutendexImporter] ERROR fetching catalog from Gutendex: $e');
+      debugPrint('[GutendexImporter] Stack trace: $stack');
+      rethrow;
+    }
+
+    int importedCount = 0;
+
+    for (final rawDto in dtos.take(maxBooksToImport)) {
+      final dto = rawDto as GutendexBookDto;
+      final bookId = 'gutenberg_${dto.gutendexId}';
+      debugPrint('[GutendexImporter] Processing "$bookId" ("${dto.title}" by ${dto.author})...');
+
+      try {
+        // Skip if already imported
+        final existing = await _booksCol.doc(bookId).get();
+        if (existing.exists) {
+          debugPrint('[GutendexImporter] Skipping "$bookId" — already exists in Firestore.');
+          continue;
+        }
+
+        debugPrint('[GutendexImporter] Downloading plain text from: ${dto.plainTextUrl}');
+        final rawText = await _gutendex.downloadPlainText(dto.plainTextUrl!);
+        debugPrint('[GutendexImporter] Downloaded ${rawText.length} characters for "$bookId".');
+
+        final splitIssues = _splitter.splitIntoIssues(
+          bookId: bookId,
+          rawText: rawText,
+        );
+        debugPrint('[GutendexImporter] Split "$bookId" into ${splitIssues.length} issues.');
+
+        final book = BookModel(
+          id: bookId,
+          gutendexId: dto.gutendexId,
+          title: dto.title,
+          author: dto.author,
+          releaseYear: dto.releaseYear,
+          summary: dto.summary,
+          coverUrl: dto.coverUrl,
+          textDownloadUrl: dto.plainTextUrl,
+          genres: List.from(dto.genres).cast(),
+          totalIssues: splitIssues.length,
+        );
+
+        debugPrint('[GutendexImporter] Saving book metadata to Firestore: books/$bookId');
+        await _booksCol.doc(bookId).set(book.toMap(), SetOptions(merge: true));
+
+        final batch = _db.batch();
+        final issuesCol = _booksCol.doc(bookId).collection('issues');
+        for (final item in splitIssues) {
+          final issue = item as SerialIssueModel;
+          batch.set(issuesCol.doc('issue_${issue.issueNumber}'), issue.toMap());
+        }
+
+        debugPrint('[GutendexImporter] Committing ${splitIssues.length} issues for "$bookId"...');
+        await batch.commit();
+
+        importedCount++;
+        debugPrint('[GutendexImporter] Successfully imported "$bookId" ($importedCount/$maxBooksToImport).');
+      } catch (e, stack) {
+        debugPrint('[GutendexImporter] Failed to import "$bookId": $e');
+        debugPrint('[GutendexImporter] Stack trace: $stack');
+      }
+    }
+
+    debugPrint('[GutendexImporter] Finished import. Total newly imported books: $importedCount');
+    return importedCount;
+  }
+
+  /// Downloads a single issue from Firestore and saves it in local Hive cache.
+  Future<SerialIssueModel> downloadIssueToCache({
+    required String bookId,
+    required int issueNumber,
+  }) async {
+    final cached = _cache.getCachedIssue(bookId, issueNumber);
+    if (cached != null) return cached;
+
+    final doc = await _booksCol
+        .doc(bookId)
+        .collection('issues')
+        .doc('issue_$issueNumber')
+        .get();
+
+    if (!doc.exists || doc.data() == null) {
+      throw Exception('Issue $issueNumber for $bookId not found on server.');
+    }
+
+    final issue = SerialIssueModel.fromSnapshot(doc);
+    await _cache.cacheDownloadedIssue(issue);
+    return issue;
+  }
+
+  /// 2. Subscribes to a serial:
+  /// - Immediately downloads Issue 1 into local cache.
+  /// - Schedules consecutive issues daily (24h) by default, or custom schedule if premium.
+  Future<SerialSubscriptionSchedule> subscribeToSerial({
+    required String uid,
+    required String bookId,
+    required bool isPremiumUser,
+    int? customIntervalHours,
+    int? customDeliveryHour,
+  }) async {
+    final bookDoc = await _booksCol.doc(bookId).get();
+    final book = BookModel.fromSnapshot(bookDoc);
+
+    // Download Issue 1 immediately on subscribe
+    await downloadIssueToCache(bookId: bookId, issueNumber: 1);
+
+    final useCustom = isPremiumUser &&
+        (customIntervalHours != null || customDeliveryHour != null);
+    final intervalHours = useCustom ? (customIntervalHours ?? 24) : 24;
+    final deliveryHour = useCustom ? (customDeliveryHour ?? 9) : 9;
+
+    final now = DateTime.now();
+    final nextDelivery = _computeNextDelivery(
+      from: now,
+      intervalHours: intervalHours,
+      preferredHour: deliveryHour,
+      useCustomHour: useCustom,
+    );
+
+    final schedule = SerialSubscriptionSchedule(
+      bookId: bookId,
+      userId: uid,
+      status: 'subscribed',
+      highestDownloadedIssue: 1,
+      totalIssues: book.totalIssues,
+      intervalHours: intervalHours,
+      preferredDeliveryHour: deliveryHour,
+      isCustomSchedule: useCustom,
+      lastDownloadedAt: now,
+      nextDeliveryAt: nextDelivery,
+    );
+
+    await _usersCol
+        .doc(uid)
+        .collection('serial_schedules')
+        .doc(bookId)
+        .set(schedule.toMap(), SetOptions(merge: true));
+
+    final progress = SerialProgressModel(
+      bookId: bookId,
+      userId: uid,
+      status: 'subscribed',
+      currentIssue: 1,
+      progress: 0.0,
+      isPaused: false,
+      updatedAt: now,
+    );
+
+    await _usersCol
+        .doc(uid)
+        .collection('serial_progress')
+        .doc(bookId)
+        .set(progress.toMap(), SetOptions(merge: true));
+
+    return schedule;
+  }
+
+  /// Allows premium users to update their delivery schedule (e.g., frequency & delivery hour).
+  Future<void> updateCustomSchedule({
+    required String uid,
+    required String bookId,
+    required bool isPremiumUser,
+    required int intervalHours,
+    required int preferredDeliveryHour,
+  }) async {
+    if (!isPremiumUser) {
+      throw Exception('Custom delivery schedules require a Premium subscription.');
+    }
+
+    final now = DateTime.now();
+    final nextDelivery = _computeNextDelivery(
+      from: now,
+      intervalHours: intervalHours,
+      preferredHour: preferredDeliveryHour,
+      useCustomHour: true,
+    );
+
+    await _usersCol.doc(uid).collection('serial_schedules').doc(bookId).set({
+      'intervalHours': intervalHours,
+      'preferredDeliveryHour': preferredDeliveryHour,
+      'isCustomSchedule': true,
+      'nextDeliveryAt': Timestamp.fromDate(nextDelivery),
+      'updatedAt': Timestamp.fromDate(now),
+    }, SetOptions(merge: true));
+  }
+
+  /// 3. Checks active subscriptions and downloads any consecutive issues due on schedule.
+  Future<void> syncScheduledDeliveries(String uid) async {
+    final snap = await _usersCol
+        .doc(uid)
+        .collection('serial_schedules')
+        .where('status', isEqualTo: 'subscribed')
+        .get();
+
+    final now = DateTime.now();
+
+    for (final doc in snap.docs) {
+      final schedule = SerialSubscriptionSchedule.fromMap(doc.id, doc.data());
+      if (schedule.highestDownloadedIssue >= schedule.totalIssues) continue;
+      if (now.isBefore(schedule.nextDeliveryAt)) continue;
+
+      final elapsedHours = now.difference(schedule.nextDeliveryAt).inHours;
+      final dueCount = 1 + (elapsedHours ~/ schedule.intervalHours);
+      final targetIssue = (schedule.highestDownloadedIssue + dueCount)
+          .clamp(1, schedule.totalIssues);
+
+      for (int issueNum = schedule.highestDownloadedIssue + 1;
+          issueNum <= targetIssue;
+          issueNum++) {
+        await downloadIssueToCache(bookId: schedule.bookId, issueNumber: issueNum);
+      }
+
+      final nextDelivery = _computeNextDelivery(
+        from: now,
+        intervalHours: schedule.intervalHours,
+        preferredHour: schedule.preferredDeliveryHour,
+        useCustomHour: schedule.isCustomSchedule,
+      );
+
+      await doc.reference.set({
+        'highestDownloadedIssue': targetIssue,
+        'lastDownloadedAt': Timestamp.fromDate(now),
+        'nextDeliveryAt': Timestamp.fromDate(nextDelivery),
+        'updatedAt': Timestamp.fromDate(now),
+      }, SetOptions(merge: true));
+    }
+  }
+
+  /// 4. Offline-strict reader lookup:
+  /// Only returns issue content if it was already downloaded into local cache.
+  SerialIssueModel readIssueFromLocalCache({
+    required String bookId,
+    required int issueNumber,
+  }) {
+    final cached = _cache.getCachedIssue(bookId, issueNumber);
+    if (cached == null) {
+      throw OfflineIssueUnavailableException(
+        'Issue $issueNumber has not been downloaded yet and is unavailable offline.',
+      );
+    }
+    return cached;
+  }
+
+  /// 5. Deletes a serial from the user's library and clears all its cached issues.
+  Future<void> deleteSerial({
+    required String uid,
+    required String bookId,
+  }) async {
+    await _usersCol.doc(uid).collection('serial_progress').doc(bookId).delete();
+    await _usersCol.doc(uid).collection('serial_schedules').doc(bookId).delete();
+    await _cache.removeSerialFromCache(bookId);
+  }
+
+  DateTime _computeNextDelivery({
+    required DateTime from,
+    required int intervalHours,
+    required int preferredHour,
+    required bool useCustomHour,
+  }) {
+    final baseNext = from.add(Duration(hours: intervalHours));
+    if (!useCustomHour) return baseNext;
+    return DateTime(
+      baseNext.year,
+      baseNext.month,
+      baseNext.day,
+      preferredHour.clamp(0, 23),
+    );
+  }
+  Stream<SerialSubscriptionSchedule?> streamSchedule(String uid, String bookId) {
+    return _usersCol
+        .doc(uid)
+        .collection('serial_schedules')
+        .doc(bookId)
+        .snapshots()
+        .map((doc) {
+      if (!doc.exists || doc.data() == null) return null;
+      return SerialSubscriptionSchedule.fromMap(doc.id, doc.data()!);
+    });
+  }
+
+  Future<void> setSerialPaused({
+    required String uid,
+    required String bookId,
+    required bool isPaused,
+  }) async {
+    final newStatus = isPaused ? 'paused' : 'subscribed';
+    final now = Timestamp.fromDate(DateTime.now());
+
+    await _usersCol.doc(uid).collection('serial_schedules').doc(bookId).set({
+      'status': newStatus,
+      'updatedAt': now,
+    }, SetOptions(merge: true));
+
+    await _usersCol.doc(uid).collection('serial_progress').doc(bookId).set({
+      'status': newStatus,
+      'isPaused': isPaused,
+      'updatedAt': now,
+    }, SetOptions(merge: true));
+  }
+}

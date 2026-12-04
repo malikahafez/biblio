@@ -1,5 +1,10 @@
+import 'package:biblio/widgets/primary_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:provider/provider.dart';
+
+import '../../services/serial_importer_and_delivery_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/page_top_bar.dart';
 import '../../widgets/review_card.dart';
@@ -15,6 +20,8 @@ class BookDetailScreen extends StatefulWidget {
   final bool hideSpoilersByDefault;
   final VoidCallback? onAddToTbr;
   final ValueChanged<bool>? onSubscriptionChanged;
+  final bool isAlreadySubscribed;
+  final VoidCallback? onSubscribed;
 
   const BookDetailScreen({
     super.key,
@@ -28,6 +35,8 @@ class BookDetailScreen extends StatefulWidget {
     this.hideSpoilersByDefault = true,
     this.onAddToTbr,
     this.onSubscriptionChanged,
+    this.isAlreadySubscribed = false,
+    this.onSubscribed,
   });
 
   @override
@@ -35,14 +44,17 @@ class BookDetailScreen extends StatefulWidget {
 }
 
 class _BookDetailScreenState extends State<BookDetailScreen> {
-  bool _isSubscribed = false;
+  // bool _isSubscribed = false;
+  bool _isSubscribing = false;
+  late bool _isSubscribed = widget.isAlreadySubscribed;
   bool _showAllReviews = false;
 
   final List _reviews = [
     {
       'name': 'Clara',
       'date': '12/11/2026 19:30',
-      'text': 'Love how easy it is to read one issue every morning with coffee.',
+      'text':
+          'Love how easy it is to read one issue every morning with coffee.',
       'rating': 4,
       'spoiler': false,
       'reactions': {'like': 3, 'heart': 2, 'wow': 0, 'smile': 1},
@@ -68,9 +80,8 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
   void _shareBookLink() {
     final link = 'https://biblio.app/book/${widget.bookId}';
     Clipboard.setData(ClipboardData(text: link));
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Book link copied: $link')),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text('Book link copied: $link')));
   }
 
   void _toggleSubscribe() {
@@ -87,12 +98,50 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
     );
   }
 
+  Future<void> _handleSubscribePressed() async {
+    if (_isSubscribing || _isSubscribed) return;
+
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null || uid.isEmpty) return;
+
+    setState(() => _isSubscribing = true);
+    try {
+      final serialService = context.read<SerialImporterAndDeliveryService>();
+      await serialService.subscribeToSerial(
+        uid: uid,
+        bookId: widget.bookId,
+        isPremiumUser:
+            false, // Default daily schedule; customizable in serial settings
+      );
+
+      if (mounted) {
+        setState(() => _isSubscribed = true);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Subscribed! Issue 1 downloaded for offline reading.',
+            ),
+          ),
+        );
+        widget.onSubscribed?.call();
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Could not subscribe: $e')));
+      }
+    } finally {
+      if (mounted) setState(() => _isSubscribing = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final colors = context.appColors;
-    final visibleReviews =
-        _showAllReviews ? _reviews : _reviews.take(2).toList();
+    final visibleReviews = _showAllReviews
+        ? _reviews
+        : _reviews.take(2).toList();
 
     return Scaffold(
       body: SafeArea(
@@ -124,7 +173,8 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                             width: 132,
                             height: 176,
                             color: colors.surfaceCard,
-                            child: (widget.coverUrl != null &&
+                            child:
+                                (widget.coverUrl != null &&
                                     widget.coverUrl!.isNotEmpty)
                                 ? Image.network(
                                     widget.coverUrl!,
@@ -173,39 +223,40 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                               SizedBox(
                                 width: double.infinity,
                                 height: 42,
-                                child: ElevatedButton(
-                                  onPressed: _toggleSubscribe,
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: _isSubscribed
-                                        ? colors.surfaceCard
-                                        : colorScheme.primary,
-                                    foregroundColor: _isSubscribed
-                                        ? colorScheme.onSurface
-                                        : colorScheme.onPrimary,
-                                  ),
-                                  child: Text(
+                                child: PrimaryButton(
+                                  onPressed: _handleSubscribePressed,
+                                  // style: ElevatedButton.styleFrom(
+                                  //   backgroundColor: _isSubscribed
+                                  //       ? colors.surfaceCard
+                                  //       : colorScheme.primary,
+                                  //   foregroundColor: _isSubscribed
+                                  //       ? colorScheme.onSurface
+                                  //       : colorScheme.onPrimary,
+                                  // ),
+                                  isLoading: _isSubscribing,
+                                  text: 
                                     _isSubscribed ? 'Subscribed' : 'Subscribe',
-                                    style: const TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
                                 ),
                               ),
                               const SizedBox(height: 10),
                               SizedBox(
                                 height: 36,
                                 child: OutlinedButton.icon(
-                                  onPressed: widget.onAddToTbr ??
+                                  onPressed:
+                                      widget.onAddToTbr ??
                                       () {
-                                        ScaffoldMessenger.of(context)
-                                            .showSnackBar(
+                                        ScaffoldMessenger.of(
+                                          context,
+                                        ).showSnackBar(
                                           const SnackBar(
                                             content: Text('Added to TBR list'),
                                           ),
                                         );
                                       },
-                                  icon: const Icon(Icons.bookmark_border, size: 18),
+                                  icon: const Icon(
+                                    Icons.bookmark_border,
+                                    size: 18,
+                                  ),
                                   label: const Text('TBR'),
                                   style: OutlinedButton.styleFrom(
                                     backgroundColor: colors.surfaceCard,
@@ -241,8 +292,9 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                     const SizedBox(height: 12),
                     ...List.generate(visibleReviews.length, (idx) {
                       final rev = visibleReviews[idx];
-                      final reactions =
-                          Map<String, int>.from(rev['reactions'] as Map);
+                      final reactions = Map<String, int>.from(
+                        rev['reactions'] as Map,
+                      );
                       return ReviewCard(
                         reviewerName: rev['name'] as String,
                         formattedDate: rev['date'] as String,

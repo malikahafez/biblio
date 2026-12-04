@@ -197,6 +197,16 @@ class AuthFirestoreService {
     final docRef = await _clubsCol.add(club.toMap());
     return docRef.id;
   }
+
+  //explore book clubs
+  Stream streamPublicClubs() {
+    return _clubsCol
+        .where('isPrivate', isEqualTo: false)
+        .snapshots()
+        .map((snap) => snap.docs.map(BookClubModel.fromSnapshot).toList());
+  }
+
+  //notifications
   Stream streamUserNotifications(String uid) {
     return _usersCol
         .doc(uid)

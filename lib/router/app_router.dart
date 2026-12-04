@@ -300,12 +300,12 @@ class AppRouter {
                             context.push('/explore/book/$bookId'),
                         onOpenClubPreview: (clubId) =>
                             context.push('/explore/club/$clubId'),
-                        onOpenCollection: (categoryTitle, isBookClub) =>
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text('Collection: $categoryTitle'),
-                              ),
-                            ),
+                        onOpenCollection: (categoryTitle, isBookClub) {}
+                            // ScaffoldMessenger.of(context).showSnackBar(
+                            //   SnackBar(
+                            //     content: Text('Collection: $categoryTitle'),
+                            //   ),
+                            // ),
                       );
                     },
                   );
@@ -360,7 +360,7 @@ class AppRouter {
                       final clubId = state.pathParameters['clubId'] ?? '';
 
                       return StreamBuilder(
-                        stream: authService.streamUserClubs(uid),
+                        stream: authService.streamPublicClubs(),
                         builder: (context, clubsSnap) {
                           final clubs =
                               (clubsSnap.data as List?)

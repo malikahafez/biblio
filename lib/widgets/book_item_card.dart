@@ -9,6 +9,7 @@ class BookItemCard extends StatelessWidget {
   final String? subtitleTag;
   final VoidCallback onTap;
   final Widget? trailing;
+  final double? rating;
 
   const BookItemCard({
     super.key,
@@ -18,6 +19,7 @@ class BookItemCard extends StatelessWidget {
     this.subtitleTag,
     required this.onTap,
     this.trailing,
+    this.rating,
   });
 
   @override

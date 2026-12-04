@@ -206,4 +206,57 @@ class AuthFirestoreService {
         .snapshots()
         .map((snap) => snap.docs.map((d) => {'id': d.id, ...d.data()}).toList());
   }
+
+  //tbr list stuff
+  Stream streamUserTbrLists(String uid) {
+    return _usersCol
+        .doc(uid)
+        .collection('tbr_lists')
+        .orderBy('createdAt', descending: false)
+        .snapshots()
+        .map((snap) => snap.docs.map((d) => {'id': d.id, ...d.data()}).toList());
+  }
+
+  Stream streamUserTbrListDetail(String uid, String listId) {
+    return _usersCol
+        .doc(uid)
+        .collection('tbr_lists')
+        .doc(listId)
+        .snapshots()
+        .map((doc) {
+      if (!doc.exists || doc.data() == null) return null;
+      return {'id': doc.id, ...doc.data()!};
+    });
+  }
+
+  Future createUserTbrList({
+    required String uid,
+    required String name,
+  }) async {
+    await _usersCol.doc(uid).collection('tbr_lists').add({
+      'name': name.trim(),
+      'bookIds': const [],
+      'createdAt': Timestamp.fromDate(DateTime.now()),
+    });
+  }
+
+  Future addBookToTbrList({
+    required String uid,
+    required String listId,
+    required String bookId,
+  }) async {
+    await _usersCol.doc(uid).collection('tbr_lists').doc(listId).set({
+      'bookIds': FieldValue.arrayUnion([bookId]),
+    }, SetOptions(merge: true));
+  }
+
+  Future removeBookFromTbrList({
+    required String uid,
+    required String listId,
+    required String bookId,
+  }) async {
+    await _usersCol.doc(uid).collection('tbr_lists').doc(listId).set({
+      'bookIds': FieldValue.arrayRemove([bookId]),
+    }, SetOptions(merge: true));
+  }
 }

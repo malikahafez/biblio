@@ -197,4 +197,13 @@ class AuthFirestoreService {
     final docRef = await _clubsCol.add(club.toMap());
     return docRef.id;
   }
+  Stream streamUserNotifications(String uid) {
+    return _usersCol
+        .doc(uid)
+        .collection('notifications')
+        .orderBy('createdAt', descending: true)
+        .limit(10)
+        .snapshots()
+        .map((snap) => snap.docs.map((d) => {'id': d.id, ...d.data()}).toList());
+  }
 }

@@ -183,7 +183,7 @@ class TrendingStripSection extends StatelessWidget {
                   child: Column(
                     children: [
                       CircleAvatar(
-                        radius: 34,
+                        radius: 42,
                         backgroundColor: colors.surfaceCard,
                         backgroundImage:
                             (item.imageUrl != null && item.imageUrl!.isNotEmpty)
@@ -197,15 +197,15 @@ class TrendingStripSection extends StatelessWidget {
                               )
                             : null,
                       ),
-                      const SizedBox(height: 8),
-                      Container(
-                        height: 4,
-                        width: 64,
-                        decoration: BoxDecoration(
-                          color: colorScheme.primary,
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                      ),
+                      // const SizedBox(height: 8),
+                      // Container(
+                      //   height: 4,
+                      //   width: 64,
+                      //   decoration: BoxDecoration(
+                      //     color: colorScheme.primary,
+                      //     borderRadius: BorderRadius.circular(2),
+                      //   ),
+                      // ),
                       const SizedBox(height: 5),
                       Text(
                         item.title,

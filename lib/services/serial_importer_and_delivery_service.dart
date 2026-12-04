@@ -33,8 +33,56 @@ class SerialImporterAndDeliveryService {
   late final _booksCol = _db.collection('books');
   late final _usersCol = _db.collection('users');
 
-  /// 1. Populates Firestore `books` + `books/{bookId}/issues` from Gutendex API.
-  /// 1. Populates Firestore `books` + `books/{bookId}/issues` from Gutendex API.
+  static const List _defaultStarterCatalog = [
+    {
+      'id': 1342,
+      'title': 'Pride and Prejudice',
+      'author': 'Jane Austen',
+      'year': 1813,
+      'genres': ['Classics', 'Romance', 'Fiction'],
+      'summary':
+          'Elizabeth Bennet navigates pride, prejudice, and social expectations in Regency England.',
+    },
+    {
+      'id': 84,
+      'title': 'Frankenstein; Or, The Modern Prometheus',
+      'author': 'Mary Shelley',
+      'year': 1818,
+      'genres': ['Classics', 'Gothic', 'Science Fiction'],
+      'summary':
+          'Victor Frankenstein brings a creature to life with tragic consequences for creator and creation alike.',
+    },
+    {
+      'id': 11,
+      'title': "Alice's Adventures in Wonderland",
+      'author': 'Lewis Carroll',
+      'year': 1865,
+      'genres': ['Fantasy', 'Classics', 'Adventure'],
+      'summary':
+          'Alice tumbles down a rabbit hole into a whimsical world of riddles and eccentric characters.',
+    },
+    {
+      'id': 1661,
+      'title': 'The Adventures of Sherlock Holmes',
+      'author': 'Arthur Conan Doyle',
+      'year': 1892,
+      'genres': ['Mystery', 'Detective', 'Classics'],
+      'summary':
+          'Twelve classic mysteries solved by detective Sherlock Holmes and Dr. John Watson.',
+    },
+    {
+      'id': 2701,
+      'title': 'Moby-Dick; or, The Whale',
+      'author': 'Herman Melville',
+      'year': 1851,
+      'genres': ['Adventure', 'Classics', 'Sea Stories'],
+      'summary':
+          'Captain Ahab leads the crew of the Pequod on an obsessive voyage across the seas.',
+    },
+  ];
+
+  /// 1. Populates Firestore `books` + `books/{bookId}/issues` from Gutendex API
+  /// (with direct Project Gutenberg fallback if Gutendex times out).
   Future importCatalogFromGutendex({
     String? searchQuery,
     String? topic,
@@ -46,19 +94,46 @@ class SerialImporterAndDeliveryService {
       '(searchQuery: $searchQuery, topic: $topic, page: $page, maxBooks: $maxBooksToImport)',
     );
 
-    final List dtos;
+    List dtos = [];
+    final useStarterIds =
+        (searchQuery == null || searchQuery.trim().isEmpty) &&
+        (topic == null || topic.trim().isEmpty);
+
     try {
+      final starterIds = _defaultStarterCatalog
+          .take(maxBooksToImport)
+          .map((item) => (item as Map)['id'])
+          .toList();
+
       debugPrint('[GutendexImporter] Requesting book list from Gutendex API...');
-      dtos = await _gutendex.fetchBooks(
+      final fetched = await _gutendex.fetchBooks(
         searchQuery: searchQuery,
         topic: topic,
+        bookIds: useStarterIds ? starterIds : null,
         page: page,
       );
+      dtos = fetched as List;
       debugPrint('[GutendexImporter] Fetched ${dtos.length} candidate books from Gutendex.');
-    } catch (e, stack) {
-      debugPrint('[GutendexImporter] ERROR fetching catalog from Gutendex: $e');
-      debugPrint('[GutendexImporter] Stack trace: $stack');
-      rethrow;
+    } catch (e) {
+      debugPrint('[GutendexImporter] Gutendex metadata request timed out/failed: $e');
+      debugPrint('[GutendexImporter] Switching to direct Project Gutenberg mirror fallback...');
+
+      dtos = _defaultStarterCatalog.take(maxBooksToImport).map((raw) {
+        final item = raw as Map;
+        final id = item['id'] as int;
+        return GutendexBookDto(
+          gutendexId: id,
+          title: item['title'] as String,
+          author: item['author'] as String,
+          releaseYear: item['year'] as int,
+          summary: item['summary'] as String,
+          coverUrl:
+              'https://www.gutenberg.org/cache/epub/$id/pg$id.cover.medium.jpg',
+          plainTextUrl:
+              'https://www.gutenberg.org/cache/epub/$id/pg$id.txt',
+          genres: item['genres'] as List,
+        );
+      }).toList();
     }
 
     int importedCount = 0;
@@ -69,18 +144,16 @@ class SerialImporterAndDeliveryService {
       debugPrint('[GutendexImporter] Processing "$bookId" ("${dto.title}" by ${dto.author})...');
 
       try {
-        // Skip if already imported
         final existing = await _booksCol.doc(bookId).get();
         if (existing.exists) {
           debugPrint('[GutendexImporter] Skipping "$bookId" — already exists in Firestore.');
           continue;
         }
 
-        debugPrint('[GutendexImporter] Downloading plain text from: ${dto.plainTextUrl}');
-        final rawText = await _gutendex.downloadPlainText(dto.plainTextUrl!);
+        final String rawText = await _gutendex.downloadPlainText(dto.plainTextUrl!);
         debugPrint('[GutendexImporter] Downloaded ${rawText.length} characters for "$bookId".');
 
-        final splitIssues = _splitter.splitIntoIssues(
+        final List splitIssues = _splitter.splitIntoIssues(
           bookId: bookId,
           rawText: rawText,
         );

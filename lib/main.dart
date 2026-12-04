@@ -67,7 +67,7 @@ class MyApp extends StatefulWidget {
 
 class _MyAppState extends State<MyApp> {
   // final GlobalKey<NavigatorState> _navKey = GlobalKey<NavigatorState>();
-  bool _hideSpoilersByDefault = true;
+  // bool _hideSpoilersByDefault = true;
 
   late AppRouter _appRouter;
 
@@ -75,16 +75,7 @@ class _MyAppState extends State<MyApp> {
   void initState() {
     super.initState();
     _appRouter = AppRouter(
-      hideSpoilersByDefault: _hideSpoilersByDefault,
-      onHideSpoilersChanged: (val) {
-        setState(() {
-          _hideSpoilersByDefault = val;
-          _appRouter = AppRouter(
-            hideSpoilersByDefault: _hideSpoilersByDefault,
-            onHideSpoilersChanged: _appRouter.onHideSpoilersChanged,
-          );
-        });
-      },
+      authService: context.read<AuthFirestoreService>(),
     );
   }
 
@@ -98,6 +89,7 @@ class _MyAppState extends State<MyApp> {
       darkTheme: AppTheme.darkTheme,
       themeMode: themeProvider.themeMode,
       routerConfig: _appRouter.router,
+      debugShowCheckedModeBanner: false,
     );
   }
 }

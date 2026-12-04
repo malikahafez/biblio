@@ -1,16 +1,15 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+
 import '../models/app_models.dart';
 
 class AuthFirestoreService {
   final FirebaseAuth _auth;
   final FirebaseFirestore _db;
 
-  AuthFirestoreService({
-    FirebaseAuth? auth,
-    FirebaseFirestore? firestore,
-  })  : _auth = auth ?? FirebaseAuth.instance,
-        _db = firestore ?? FirebaseFirestore.instance;
+  AuthFirestoreService({FirebaseAuth? auth, FirebaseFirestore? firestore})
+    : _auth = auth ?? FirebaseAuth.instance,
+      _db = firestore ?? FirebaseFirestore.instance;
 
   User? get currentFirebaseUser => _auth.currentUser;
   Stream<User?> get authStateChanges => _auth.authStateChanges();
@@ -55,10 +54,7 @@ class AuthFirestoreService {
       );
     }
 
-    return _auth.signInWithEmailAndPassword(
-      email: email,
-      password: password,
-    );
+    return _auth.signInWithEmailAndPassword(email: email, password: password);
   }
 
   Future<AppUser> signUpWithEmail({
@@ -119,18 +115,26 @@ class AuthFirestoreService {
   }
 
   Future<void> updateSpoilerPreference(String uid, bool hideSpoilers) {
-    return _usersCol.doc(uid).set(
-      {'hideSpoilersByDefault': hideSpoilers},
-      SetOptions(merge: true),
-    );
+    return _usersCol.doc(uid).set({
+      'hideSpoilersByDefault': hideSpoilers,
+    }, SetOptions(merge: true));
+  }
+
+  Stream<List> streamUserMonthlyStats(String uid) {
+    return _usersCol
+        .doc(uid)
+        .collection('monthly_stats')
+        .orderBy('order')
+        .snapshots()
+        .map((snap) => snap.docs.map((d) => d.data()).toList());
   }
 
   // --- Books (ready for Gutendex population) ---
 
   Stream<List<BookModel>> streamBooks() {
     return _booksCol.snapshots().map(
-          (snap) => snap.docs.map(BookModel.fromSnapshot).toList(),
-        );
+      (snap) => snap.docs.map(BookModel.fromSnapshot).toList(),
+    );
   }
 
   Future<void> upsertBook(BookModel book) {
@@ -151,10 +155,7 @@ class AuthFirestoreService {
         );
   }
 
-  Future<void> upsertSerialProgress(
-    String uid,
-    SerialProgressModel entry,
-  ) {
+  Future<void> upsertSerialProgress(String uid, SerialProgressModel entry) {
     return _usersCol
         .doc(uid)
         .collection('serial_progress')
@@ -168,9 +169,7 @@ class AuthFirestoreService {
     return _clubsCol
         .where('memberIds', arrayContains: uid)
         .snapshots()
-        .map(
-          (snap) => snap.docs.map(BookClubModel.fromSnapshot).toList(),
-        );
+        .map((snap) => snap.docs.map(BookClubModel.fromSnapshot).toList());
   }
 
   Future<String> createBookClub(BookClubModel club) async {

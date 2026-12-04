@@ -150,10 +150,7 @@ class AuthFirestoreService {
         .map((snap) => snap.docs.map((d) => d.data()).toList());
   }
 
-  Stream streamUserSerialSchedule(
-    String uid,
-    String bookId,
-  ) {
+  Stream streamUserSerialSchedule(String uid, String bookId) {
     return _usersCol
         .doc(uid)
         .collection('serial_schedules')
@@ -214,7 +211,9 @@ class AuthFirestoreService {
         .orderBy('createdAt', descending: true)
         .limit(10)
         .snapshots()
-        .map((snap) => snap.docs.map((d) => {'id': d.id, ...d.data()}).toList());
+        .map(
+          (snap) => snap.docs.map((d) => {'id': d.id, ...d.data()}).toList(),
+        );
   }
 
   //tbr list stuff
@@ -224,7 +223,9 @@ class AuthFirestoreService {
         .collection('tbr_lists')
         .orderBy('createdAt', descending: false)
         .snapshots()
-        .map((snap) => snap.docs.map((d) => {'id': d.id, ...d.data()}).toList());
+        .map(
+          (snap) => snap.docs.map((d) => {'id': d.id, ...d.data()}).toList(),
+        );
   }
 
   Stream streamUserTbrListDetail(String uid, String listId) {
@@ -234,15 +235,12 @@ class AuthFirestoreService {
         .doc(listId)
         .snapshots()
         .map((doc) {
-      if (!doc.exists || doc.data() == null) return null;
-      return {'id': doc.id, ...doc.data()!};
-    });
+          if (!doc.exists || doc.data() == null) return null;
+          return {'id': doc.id, ...doc.data()!};
+        });
   }
 
-  Future createUserTbrList({
-    required String uid,
-    required String name,
-  }) async {
+  Future createUserTbrList({required String uid, required String name}) async {
     await _usersCol.doc(uid).collection('tbr_lists').add({
       'name': name.trim(),
       'bookIds': const [],
@@ -267,6 +265,35 @@ class AuthFirestoreService {
   }) async {
     await _usersCol.doc(uid).collection('tbr_lists').doc(listId).set({
       'bookIds': FieldValue.arrayRemove([bookId]),
+    }, SetOptions(merge: true));
+  }
+
+  //book details
+  Stream streamBookDetail(String bookId) {
+    return _booksCol.doc(bookId).snapshots().map((doc) {
+      if (!doc.exists || doc.data() == null) return null;
+      return BookModel.fromSnapshot(doc);
+    });
+  }
+
+  Stream streamBookReviews(String bookId) {
+    return _booksCol
+        .doc(bookId)
+        .collection('reviews')
+        .orderBy('createdAt', descending: true)
+        .snapshots()
+        .map(
+          (snap) => snap.docs.map((d) => {'id': d.id, ...d.data()}).toList(),
+        );
+  }
+
+  Future reactToBookReview({
+    required String bookId,
+    required String reviewId,
+    required String reactionKey,
+  }) async {
+    await _booksCol.doc(bookId).collection('reviews').doc(reviewId).set({
+      'reactions': {reactionKey: FieldValue.increment(1)},
     }, SetOptions(merge: true));
   }
 }

@@ -1,4 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../models/app_models.dart';
+import '../../services/auth_firestore_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/issue_row_card.dart';
 import '../../widgets/page_top_bar.dart';
@@ -28,14 +32,14 @@ class SerialDetailScreen extends StatefulWidget {
   final int releaseYear;
   final String? coverUrl;
   final double overallProgress;
-  final List<SerialIssueItem> issues;
+  final List issues;
   final bool initialPaused;
   final TimeOfDay initialReleaseTime;
   final bool isPremiumUser;
   final bool isPaused;
   final Function(int issueNumber) onOpenIssue;
-  final ValueChanged<bool>? onPauseToggled;
-  final ValueChanged<TimeOfDay>? onScheduleChanged;
+  final ValueChanged? onPauseToggled;
+  final ValueChanged? onScheduleChanged;
   final VoidCallback? onAddToTbrAndPause;
   final VoidCallback? onDeleteSerial;
   final int highestDownloadedIssue;
@@ -48,7 +52,7 @@ class SerialDetailScreen extends StatefulWidget {
     required this.releaseYear,
     this.coverUrl,
     required this.overallProgress,
-    required this.issues,
+    this.issues = const [],
     this.isPaused = false,
     this.initialPaused = false,
     this.initialReleaseTime = const TimeOfDay(hour: 8, minute: 0),
@@ -67,18 +71,16 @@ class SerialDetailScreen extends StatefulWidget {
 
 class _SerialDetailScreenState extends State<SerialDetailScreen> {
   int _selectedTab = 0; // 0: Unread, 1: All Issues, 2: Settings
-  late bool isPaused;
-  late TimeOfDay _releaseTime;
+  int? _overrideHour;
+  bool? _overridePaused;
 
-  @override
-  void initState() {
-    super.initState();
-    isPaused = widget.initialPaused;
-    _releaseTime = widget.initialReleaseTime;
-  }
-
-  Future<void> _pickReleaseSchedule() async {
-    if (!widget.isPremiumUser) {
+  Future _pickReleaseSchedule({
+    required AuthFirestoreService authService,
+    required String uid,
+    required bool effectivePremium,
+    required TimeOfDay currentReleaseTime,
+  }) async {
+    if (!effectivePremium) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Custom release schedules are a Premium feature.'),
@@ -89,15 +91,25 @@ class _SerialDetailScreenState extends State<SerialDetailScreen> {
 
     final picked = await showTimePicker(
       context: context,
-      initialTime: _releaseTime,
+      initialTime: currentReleaseTime,
     );
     if (picked != null) {
-      setState(() => _releaseTime = picked);
+      setState(() => _overrideHour = picked.hour);
+      if (uid.isNotEmpty) {
+        await authService.updateSerialSchedule(
+          uid: uid,
+          bookId: widget.bookId,
+          preferredDeliveryHour: picked.hour,
+        );
+      }
       widget.onScheduleChanged?.call(picked);
     }
   }
 
-  void _confirmDeleteSerial() {
+  void _confirmDeleteSerial({
+    required AuthFirestoreService authService,
+    required String uid,
+  }) {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -111,8 +123,14 @@ class _SerialDetailScreenState extends State<SerialDetailScreen> {
             child: const Text('Cancel'),
           ),
           TextButton(
-            onPressed: () {
+            onPressed: () async {
               Navigator.pop(ctx);
+              if (uid.isNotEmpty) {
+                await authService.deleteSerialSubscription(
+                  uid: uid,
+                  bookId: widget.bookId,
+                );
+              }
               widget.onDeleteSerial?.call();
             },
             child: const Text(
@@ -129,201 +147,382 @@ class _SerialDetailScreenState extends State<SerialDetailScreen> {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final colors = context.appColors;
+    final authService = context.read<AuthFirestoreService>();
+    final uid = authService.currentFirebaseUser?.uid ?? '';
 
-    final unreadIssues =
-        widget.issues.where((issue) => !issue.isCompleted).toList();
+    return StreamBuilder(
+      stream: authService.streamUserProfile(uid),
+      builder: (context, userSnap) {
+        final dbUser = userSnap.data as AppUser?;
+        final effectivePremium =
+            (dbUser?.subscriptionStatus == 'premium') || widget.isPremiumUser;
 
-    return Scaffold(
-      body: SafeArea(
-        child: Column(
-          children: [
-            const PageTopBar(showBackButton: true),
-            Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 18),
-                child: Column(
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(10),
-                          child: Container(
-                            width: 130,
-                            height: 175,
-                            color: colors.surfaceCard,
-                            child: (widget.coverUrl != null &&
-                                    widget.coverUrl!.isNotEmpty)
-                                ? Image.network(
-                                    widget.coverUrl!,
-                                    fit: BoxFit.cover,
-                                  )
-                                : Icon(
-                                    Icons.menu_book_rounded,
-                                    size: 40,
-                                    color: colors.textMuted,
-                                  ),
-                          ),
-                        ),
-                        const SizedBox(width: 18),
-                        Expanded(
-                          child: Column(
-                            children: [
-                              Text(
-                                widget.title,
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  fontSize: 22,
-                                  fontWeight: FontWeight.bold,
-                                  color: colorScheme.primary,
-                                ),
-                              ),
-                              const SizedBox(height: 6),
-                              Text(
-                                widget.author,
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  color: colorScheme.onSurface,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                '${widget.releaseYear}',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: colors.textMuted,
-                                ),
-                              ),
-                              const SizedBox(height: 14),
-                              ReadingProgressRing(
-                                progress: widget.overallProgress,
-                                size: 112,
-                                strokeWidth: 10,
-                                showReadCaption: true,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 18),
-                    Divider(color: colorScheme.outlineVariant),
-                    const SizedBox(height: 12),
-                    SegmentedTabStrip(
-                      tabs: const ['Unread', 'All Issues', 'Settings'],
-                      selectedIndex: _selectedTab,
-                      onChanged: (idx) => setState(() => _selectedTab = idx),
-                    ),
-                    const SizedBox(height: 18),
-                    if (_selectedTab == 0)
-                      ...unreadIssues.map(
-                        (issue) => IssueRowCard(
+        return StreamBuilder(
+          stream: authService.streamBookDetail(widget.bookId),
+          builder: (context, bookSnap) {
+            final dbBook = bookSnap.data as BookModel?;
+            final resolvedTitle = (dbBook?.title.isNotEmpty ?? false)
+                ? dbBook!.title
+                : widget.title;
+            final resolvedAuthor = (dbBook?.author.isNotEmpty ?? false)
+                ? dbBook!.author
+                : widget.author;
+            final resolvedYear =
+                (dbBook != null && dbBook.releaseYear > 0)
+                    ? dbBook.releaseYear
+                    : widget.releaseYear;
+            final resolvedCoverUrl =
+                (dbBook?.coverUrl != null && dbBook!.coverUrl!.isNotEmpty)
+                    ? dbBook.coverUrl
+                    : widget.coverUrl;
+            final totalIssuesCount =
+                (dbBook != null && dbBook.totalIssues > 0)
+                    ? dbBook.totalIssues
+                    : (widget.issues.isNotEmpty ? widget.issues.length : 1);
+
+            return StreamBuilder(
+              stream: uid.isNotEmpty
+                  ? authService.streamSingleSerialProgress(uid, widget.bookId)
+                  : const Stream.empty(),
+              builder: (context, progSnap) {
+                final dbProg = progSnap.data as SerialProgressModel?;
+                final currentIssueNum = dbProg?.currentIssue ?? 1;
+                final unlockedCount = dbProg?.unlockedIssuesCount ??
+                    (widget.highestDownloadedIssue > 1
+                        ? widget.highestDownloadedIssue
+                        : 1);
+                final resolvedProgress =
+                    dbProg?.progress ?? widget.overallProgress;
+
+                final pausedInDb = dbProg != null
+                    ? (dbProg.isPaused || dbProg.status == 'paused')
+                    : (widget.isPaused || widget.initialPaused);
+                final effectivePaused = _overridePaused ?? pausedInDb;
+
+                final hourInDb = dbProg?.preferredDeliveryHour ??
+                    widget.initialReleaseTime.hour;
+                final effectiveHour = _overrideHour ?? hourInDb;
+                final releaseTime = TimeOfDay(hour: effectiveHour, minute: 0);
+
+                return StreamBuilder(
+                  stream: authService.streamBookIssuesDetails(widget.bookId),
+                  builder: (context, issuesSnap) {
+                    final dbIssues = (issuesSnap.data as List?) ?? const [];
+
+                    final List resolvedIssues;
+                    if (dbIssues.isNotEmpty) {
+                      resolvedIssues = dbIssues.map((item) {
+                        final issue = item as SerialIssueModel;
+                        final isDone = issue.issueNumber < currentIssueNum ||
+                            resolvedProgress >= 1.0;
+                        final isCurrent = issue.issueNumber == currentIssueNum;
+                        final itemProgress = isDone
+                            ? 1.0
+                            : (isCurrent ? resolvedProgress : 0.0);
+                        return SerialIssueItem(
                           issueNumber: issue.issueNumber,
                           title: issue.title,
-                          progress: issue.progress,
-                          isLocked: !issue.isAvailable && !widget.isPremiumUser,
-                          onTap: () => widget.onOpenIssue(issue.issueNumber),
-                        ),
-                      )
-                    else if (_selectedTab == 1)
-                      ...widget.issues.map(
-                        (issue) => IssueRowCard(
-                          issueNumber: issue.issueNumber,
-                          title: issue.title,
-                          progress: issue.isCompleted ? 1.0 : issue.progress,
-                          isLocked: !issue.isAvailable && !widget.isPremiumUser,
-                          onTap: () => widget.onOpenIssue(issue.issueNumber),
-                        ),
-                      )
-                    else
-                      Column(
-                        children: [
-                          Container(
-                            decoration: BoxDecoration(
-                              color: colors.surfaceCard,
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Column(
-                              children: [
-                                ListTile(
-                                  leading: Icon(
-                                    Icons.calendar_today_outlined,
-                                    color: colorScheme.onSurface,
-                                  ),
-                                  title: const Text('Schedule issue release'),
-                                  subtitle: Text(
-                                    _releaseTime.format(context),
-                                    style: TextStyle(color: colors.textMuted),
-                                  ),
-                                  trailing: Icon(
-                                    Icons.chevron_right,
-                                    color: colors.textMuted,
-                                  ),
-                                  onTap: _pickReleaseSchedule,
-                                ),
-                                Divider(
-                                  height: 1,
-                                  color: colorScheme.outlineVariant,
-                                ),
-                                SwitchListTile(
-                                  secondary: Icon(
-                                    Icons.pause_circle_outline,
-                                    color: colorScheme.onSurface,
-                                  ),
-                                  title: const Text('Pause serial'),
-                                  value: isPaused,
-                                  activeThumbColor: colorScheme.primary,
-                                  onChanged: (val) {
-                                    setState(() => isPaused = val);
-                                    widget.onPauseToggled?.call(val);
-                                  },
-                                ),
-                                Divider(
-                                  height: 1,
-                                  color: colorScheme.outlineVariant,
-                                ),
-                                ListTile(
-                                  leading: Icon(
-                                    Icons.bookmark_border,
-                                    color: colorScheme.onSurface,
-                                  ),
-                                  title: const Text('Add to TBR & pause'),
-                                  onTap: () {
-                                    setState(() => isPaused = true);
-                                    widget.onAddToTbrAndPause?.call();
-                                  },
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 32),
-                          SizedBox(
-                            height: 44,
-                            child: ElevatedButton(
-                              onPressed: _confirmDeleteSerial,
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: Colors.red.shade700,
-                                foregroundColor: Colors.white,
+                          progress: itemProgress,
+                          isCompleted: isDone,
+                          isAvailable: issue.issueNumber <= unlockedCount,
+                        );
+                      }).toList();
+                    } else if (widget.issues.isNotEmpty) {
+                      resolvedIssues = widget.issues;
+                    } else {
+                      resolvedIssues = List.generate(totalIssuesCount, (idx) {
+                        final num = idx + 1;
+                        final isDone = num < currentIssueNum ||
+                            resolvedProgress >= 1.0;
+                        return SerialIssueItem(
+                          issueNumber: num,
+                          title: 'Issue $num',
+                          progress: isDone
+                              ? 1.0
+                              : (num == currentIssueNum ? resolvedProgress : 0.0),
+                          isCompleted: isDone,
+                          isAvailable: num <= unlockedCount,
+                        );
+                      });
+                    }
+
+                    final unreadIssues = resolvedIssues
+                        .where((raw) => !(raw as SerialIssueItem).isCompleted)
+                        .toList();
+
+                    return Scaffold(
+                      body: SafeArea(
+                        child: Column(
+                          children: [
+                            const PageTopBar(showBackButton: true),
+                            Expanded(
+                              child: SingleChildScrollView(
                                 padding: const EdgeInsets.symmetric(
-                                  horizontal: 28,
+                                  horizontal: 22,
+                                  vertical: 18,
+                                ),
+                                child: Column(
+                                  children: [
+                                    Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        ClipRRect(
+                                          borderRadius:
+                                              BorderRadius.circular(10),
+                                          child: Container(
+                                            width: 130,
+                                            height: 175,
+                                            color: colors.surfaceCard,
+                                            child: (resolvedCoverUrl != null &&
+                                                    resolvedCoverUrl.isNotEmpty)
+                                                ? Image.network(
+                                                    resolvedCoverUrl,
+                                                    fit: BoxFit.cover,
+                                                    errorBuilder: (_, _, _) =>
+                                                        Icon(
+                                                      Icons.menu_book_rounded,
+                                                      size: 40,
+                                                      color: colors.textMuted,
+                                                    ),
+                                                  )
+                                                : Icon(
+                                                    Icons.menu_book_rounded,
+                                                    size: 40,
+                                                    color: colors.textMuted,
+                                                  ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 18),
+                                        Expanded(
+                                          child: Column(
+                                            children: [
+                                              Text(
+                                                resolvedTitle,
+                                                textAlign: TextAlign.center,
+                                                style: TextStyle(
+                                                  fontSize: 22,
+                                                  fontWeight: FontWeight.bold,
+                                                  color: colorScheme.primary,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 6),
+                                              Text(
+                                                resolvedAuthor,
+                                                textAlign: TextAlign.center,
+                                                style: TextStyle(
+                                                  fontSize: 13,
+                                                  color: colorScheme.onSurface,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                '$resolvedYear',
+                                                style: TextStyle(
+                                                  fontSize: 12,
+                                                  color: colors.textMuted,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 14),
+                                              ReadingProgressRing(
+                                                progress: resolvedProgress,
+                                                size: 112,
+                                                strokeWidth: 10,
+                                                showReadCaption: true,
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 18),
+                                    Divider(color: colorScheme.outlineVariant),
+                                    const SizedBox(height: 12),
+                                    SegmentedTabStrip(
+                                      tabs: const [
+                                        'Unread',
+                                        'All Issues',
+                                        'Settings',
+                                      ],
+                                      selectedIndex: _selectedTab,
+                                      onChanged: (idx) =>
+                                          setState(() => _selectedTab = idx),
+                                    ),
+                                    const SizedBox(height: 18),
+                                    if (_selectedTab == 0)
+                                      ...unreadIssues.map((raw) {
+                                        final issue = raw as SerialIssueItem;
+                                        return IssueRowCard(
+                                          issueNumber: issue.issueNumber,
+                                          title: issue.title,
+                                          progress: issue.progress,
+                                          isLocked: !issue.isAvailable &&
+                                              !effectivePremium,
+                                          onTap: () => widget
+                                              .onOpenIssue(issue.issueNumber),
+                                        );
+                                      })
+                                    else if (_selectedTab == 1)
+                                      ...resolvedIssues.map((raw) {
+                                        final issue = raw as SerialIssueItem;
+                                        return IssueRowCard(
+                                          issueNumber: issue.issueNumber,
+                                          title: issue.title,
+                                          progress: issue.isCompleted
+                                              ? 1.0
+                                              : issue.progress,
+                                          isLocked: !issue.isAvailable &&
+                                              !effectivePremium,
+                                          onTap: () => widget
+                                              .onOpenIssue(issue.issueNumber),
+                                        );
+                                      })
+                                    else
+                                      Column(
+                                        children: [
+                                          Container(
+                                            decoration: BoxDecoration(
+                                              color: colors.surfaceCard,
+                                              borderRadius:
+                                                  BorderRadius.circular(10),
+                                            ),
+                                            child: Column(
+                                              children: [
+                                                ListTile(
+                                                  leading: Icon(
+                                                    Icons
+                                                        .calendar_today_outlined,
+                                                    color: colorScheme.onSurface,
+                                                  ),
+                                                  title: const Text(
+                                                    'Schedule issue release',
+                                                  ),
+                                                  subtitle: Text(
+                                                    releaseTime.format(context),
+                                                    style: TextStyle(
+                                                      color: colors.textMuted,
+                                                    ),
+                                                  ),
+                                                  trailing: Icon(
+                                                    Icons.chevron_right,
+                                                    color: colors.textMuted,
+                                                  ),
+                                                  onTap: () =>
+                                                      _pickReleaseSchedule(
+                                                    authService: authService,
+                                                    uid: uid,
+                                                    effectivePremium:
+                                                        effectivePremium,
+                                                    currentReleaseTime:
+                                                        releaseTime,
+                                                  ),
+                                                ),
+                                                Divider(
+                                                  height: 1,
+                                                  color:
+                                                      colorScheme.outlineVariant,
+                                                ),
+                                                SwitchListTile(
+                                                  secondary: Icon(
+                                                    Icons.pause_circle_outline,
+                                                    color: colorScheme.onSurface,
+                                                  ),
+                                                  title:
+                                                      const Text('Pause serial'),
+                                                  value: effectivePaused,
+                                                  activeThumbColor:
+                                                      colorScheme.primary,
+                                                  onChanged: (val) async {
+                                                    setState(
+                                                      () => _overridePaused = val,
+                                                    );
+                                                    if (uid.isNotEmpty) {
+                                                      await authService
+                                                          .updateSerialPauseState(
+                                                        uid: uid,
+                                                        bookId: widget.bookId,
+                                                        paused: val,
+                                                      );
+                                                    }
+                                                    widget.onPauseToggled
+                                                        ?.call(val);
+                                                  },
+                                                ),
+                                                Divider(
+                                                  height: 1,
+                                                  color:
+                                                      colorScheme.outlineVariant,
+                                                ),
+                                                ListTile(
+                                                  leading: Icon(
+                                                    Icons.bookmark_border,
+                                                    color: colorScheme.onSurface,
+                                                  ),
+                                                  title: const Text(
+                                                    'Add to TBR & pause',
+                                                  ),
+                                                  onTap: () async {
+                                                    setState(
+                                                      () => _overridePaused = true,
+                                                    );
+                                                    if (uid.isNotEmpty) {
+                                                      await authService
+                                                          .addToTbrAndPauseSerial(
+                                                        uid: uid,
+                                                        bookId: widget.bookId,
+                                                        bookTitle: resolvedTitle,
+                                                      );
+                                                    }
+                                                    widget.onAddToTbrAndPause
+                                                        ?.call();
+                                                  },
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                          const SizedBox(height: 32),
+                                          SizedBox(
+                                            height: 44,
+                                            child: ElevatedButton(
+                                              onPressed: () =>
+                                                  _confirmDeleteSerial(
+                                                authService: authService,
+                                                uid: uid,
+                                              ),
+                                              style: ElevatedButton.styleFrom(
+                                                backgroundColor:
+                                                    Colors.red.shade700,
+                                                foregroundColor: Colors.white,
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 28,
+                                                ),
+                                              ),
+                                              child: const Text(
+                                                'Delete Serial',
+                                                style: TextStyle(
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                  ],
                                 ),
                               ),
-                              child: const Text(
-                                'Delete Serial',
-                                style: TextStyle(fontWeight: FontWeight.w600),
-                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
+                    );
+                  },
+                );
+              },
+            );
+          },
+        );
+      },
     );
   }
 }

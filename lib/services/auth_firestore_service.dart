@@ -630,4 +630,71 @@ class AuthFirestoreService {
           'createdAt': Timestamp.fromDate(DateTime.now()),
         });
   }
+
+  //serial details:
+  Stream streamBookIssuesDetails(String bookId) {
+    return _booksCol
+        .doc(bookId)
+        .collection('issues')
+        .orderBy('issueNumber', descending: false)
+        .snapshots()
+        .map((snap) => snap.docs.map(SerialIssueModel.fromSnapshot).toList());
+  }
+
+  Future updateSerialPauseState({
+    required String uid,
+    required String bookId,
+    required bool paused,
+  }) async {
+    await _usersCol.doc(uid).collection('serial_progress').doc(bookId).set({
+      'isPaused': paused,
+      'status': paused ? 'paused' : 'subscribed',
+      'updatedAt': Timestamp.fromDate(DateTime.now()),
+    }, SetOptions(merge: true));
+  }
+
+  Future updateSerialSchedule({
+    required String uid,
+    required String bookId,
+    required int preferredDeliveryHour,
+  }) async {
+    await _usersCol.doc(uid).collection('serial_progress').doc(bookId).set({
+      'preferredDeliveryHour': preferredDeliveryHour,
+      'updatedAt': Timestamp.fromDate(DateTime.now()),
+    }, SetOptions(merge: true));
+  }
+
+  Future addToTbrAndPauseSerial({
+    required String uid,
+    required String bookId,
+    required String bookTitle,
+  }) async {
+    final tbrCol = _usersCol.doc(uid).collection('tbr_lists');
+    final existingSnap = await tbrCol.limit(1).get();
+
+    final String targetListId;
+    if (existingSnap.docs.isNotEmpty) {
+      targetListId = existingSnap.docs.first.id;
+    } else {
+      final created = await tbrCol.add({
+        'name': 'My TBR',
+        'bookIds': const [],
+        'createdAt': Timestamp.fromDate(DateTime.now()),
+      });
+      targetListId = created.id;
+    }
+
+    await tbrCol.doc(targetListId).set({
+      'bookIds': FieldValue.arrayUnion([bookId]),
+    }, SetOptions(merge: true));
+
+    await updateSerialPauseState(uid: uid, bookId: bookId, paused: true);
+  }
+
+  Future deleteSerialSubscription({
+    required String uid,
+    required String bookId,
+  }) async {
+    await _usersCol.doc(uid).collection('serial_progress').doc(bookId).delete();
+  }
 }

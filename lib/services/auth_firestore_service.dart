@@ -204,16 +204,39 @@ class AuthFirestoreService {
   }
 
   //notifications
-  Stream streamUserNotifications(String uid) {
+  Stream streamUserNotifications(String uid, {int limit = 20}) {
     return _usersCol
         .doc(uid)
         .collection('notifications')
         .orderBy('createdAt', descending: true)
-        .limit(10)
+        .limit(limit)
         .snapshots()
         .map(
           (snap) => snap.docs.map((d) => {'id': d.id, ...d.data()}).toList(),
         );
+  }
+
+  Future setNotificationRead({
+    required String uid,
+    required String notificationId,
+    required bool isRead,
+  }) async {
+    await _usersCol
+        .doc(uid)
+        .collection('notifications')
+        .doc(notificationId)
+        .set({'isRead': isRead}, SetOptions(merge: true));
+  }
+
+  Future deleteNotification({
+    required String uid,
+    required String notificationId,
+  }) async {
+    await _usersCol
+        .doc(uid)
+        .collection('notifications')
+        .doc(notificationId)
+        .delete();
   }
 
   //tbr list stuff
@@ -327,11 +350,12 @@ class AuthFirestoreService {
       'reactions': {reactionKey: FieldValue.increment(1)},
     }, SetOptions(merge: true));
   }
+
   //book club settings
   Stream streamUsersList() {
-    return _usersCol
-        .snapshots()
-        .map((snap) => snap.docs.map(AppUser.fromSnapshot).toList());
+    return _usersCol.snapshots().map(
+      (snap) => snap.docs.map(AppUser.fromSnapshot).toList(),
+    );
   }
 
   Stream streamIsClubMuted(String uid, String clubId) {
@@ -385,21 +409,20 @@ class AuthFirestoreService {
     if (updateGenre) updates['genre'] = genre;
     if (updateMaxParticipants) updates['maxParticipants'] = maxParticipants;
     if (updateDeadline) {
-      updates['deadline'] =
-          deadline != null ? Timestamp.fromDate(deadline) : null;
+      updates['deadline'] = deadline != null
+          ? Timestamp.fromDate(deadline)
+          : null;
     }
 
     await _clubsCol.doc(clubId).set(updates, SetOptions(merge: true));
   }
 
-  Future leaveBookClub({
-    required String uid,
-    required String clubId,
-  }) async {
+  Future leaveBookClub({required String uid, required String clubId}) async {
     await _clubsCol.doc(clubId).set({
       'memberIds': FieldValue.arrayRemove([uid]),
     }, SetOptions(merge: true));
   }
+
   //posts and comments:
   Future createClubPost({
     required String clubId,
@@ -429,7 +452,9 @@ class AuthFirestoreService {
         .collection('comments')
         .orderBy('createdAt', descending: false)
         .snapshots()
-        .map((snap) => snap.docs.map((d) => {'id': d.id, ...d.data()}).toList());
+        .map(
+          (snap) => snap.docs.map((d) => {'id': d.id, ...d.data()}).toList(),
+        );
   }
 
   Future addPostComment({
@@ -453,11 +478,9 @@ class AuthFirestoreService {
       'createdAt': Timestamp.fromDate(DateTime.now()),
     });
 
-    batch.set(
-      postRef,
-      {'commentCount': FieldValue.increment(1)},
-      SetOptions(merge: true),
-    );
+    batch.set(postRef, {
+      'commentCount': FieldValue.increment(1),
+    }, SetOptions(merge: true));
 
     await batch.commit();
   }
@@ -475,16 +498,12 @@ class AuthFirestoreService {
         .collection('comments')
         .doc(commentId)
         .set({
-      'reactions': {
-        reactionKey: FieldValue.increment(1),
-      },
-    }, SetOptions(merge: true));
+          'reactions': {reactionKey: FieldValue.increment(1)},
+        }, SetOptions(merge: true));
   }
+
   //join book club
-  Future joinBookClub({
-    required String uid,
-    required String clubId,
-  }) async {
+  Future joinBookClub({required String uid, required String clubId}) async {
     await _clubsCol.doc(clubId).set({
       'memberIds': FieldValue.arrayUnion([uid]),
     }, SetOptions(merge: true));

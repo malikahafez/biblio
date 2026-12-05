@@ -296,4 +296,35 @@ class AuthFirestoreService {
       'reactions': {reactionKey: FieldValue.increment(1)},
     }, SetOptions(merge: true));
   }
+
+  //club details:
+  Stream streamClubDetail(String clubId) {
+    return _clubsCol.doc(clubId).snapshots().map((doc) {
+      if (!doc.exists || doc.data() == null) return null;
+      return BookClubModel.fromSnapshot(doc);
+    });
+  }
+
+  Stream streamClubPosts(String clubId, {int? limit}) {
+    var query = _clubsCol
+        .doc(clubId)
+        .collection('posts')
+        .orderBy('createdAt', descending: true);
+    if (limit != null) {
+      query = query.limit(limit);
+    }
+    return query.snapshots().map(
+      (snap) => snap.docs.map(DiscussionPostModel.fromSnapshot).toList(),
+    );
+  }
+
+  Future reactToClubPost({
+    required String clubId,
+    required String postId,
+    required String reactionKey,
+  }) async {
+    await _clubsCol.doc(clubId).collection('posts').doc(postId).set({
+      'reactions': {reactionKey: FieldValue.increment(1)},
+    }, SetOptions(merge: true));
+  }
 }

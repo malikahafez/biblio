@@ -1,4 +1,9 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../models/app_models.dart';
+import '../../services/auth_firestore_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/discussion_post_card.dart';
 import '../../widgets/page_top_bar.dart';
@@ -6,17 +11,17 @@ import '../../widgets/page_top_bar.dart';
 class DiscussionFeedScreen extends StatefulWidget {
   final String clubId;
   final bool isHost;
-  final List<DiscussionPostCard> posts;
-  final ValueChanged<String>? onCreatePost; // Host only
+  final List posts;
+  final ValueChanged? onCreatePost; // Host only
   final Function(String postId, String commentText, String? replyToAuthor)?
-      onSubmitComment;
+  onSubmitComment;
   final VoidCallback? onLoadOlderPosts;
 
   const DiscussionFeedScreen({
     super.key,
     required this.clubId,
     required this.isHost,
-    required this.posts,
+    this.posts = const [],
     this.onCreatePost,
     this.onSubmitComment,
     this.onLoadOlderPosts,
@@ -27,8 +32,24 @@ class DiscussionFeedScreen extends StatefulWidget {
 }
 
 class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
-  void _showNewHostPostDialog() {
-    if (!widget.isHost) {
+  int _postLimit = 10;
+
+  String _formatDateTime(DateTime dt) {
+    final dd = dt.day.toString().padLeft(2, '0');
+    final mm = dt.month.toString().padLeft(2, '0');
+    final hh = dt.hour.toString().padLeft(2, '0');
+    final min = dt.minute.toString().padLeft(2, '0');
+    return '$dd/$mm/${dt.year} $hh:$min';
+  }
+
+  void _showNewHostPostDialog({
+    required bool effectiveIsHost,
+    required AuthFirestoreService authService,
+    required String uid,
+    required String authorName,
+    String? authorAvatarUrl,
+  }) {
+    if (!effectiveIsHost) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Only the book club host can create discussion posts.'),
@@ -38,37 +59,70 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
     }
 
     final controller = TextEditingController();
+    bool containsSpoiler = false;
+
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('New Discussion Post'),
-        content: TextField(
-          controller: controller,
-          maxLines: 4,
-          decoration: const InputDecoration(
-            hintText: 'Share a discussion question or prompt...',
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('New Discussion Post'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: controller,
+                maxLines: 4,
+                decoration: const InputDecoration(
+                  hintText: 'Share a discussion question or prompt...',
+                ),
+              ),
+              const SizedBox(height: 8),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Contains spoilers'),
+                value: containsSpoiler,
+                onChanged: (val) => setDialogState(() => containsSpoiler = val),
+              ),
+            ],
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: () async {
+                final text = controller.text.trim();
+                if (text.isNotEmpty) {
+                  await authService.createClubPost(
+                    clubId: widget.clubId,
+                    authorId: uid,
+                    authorName: authorName,
+                    authorAvatarUrl: authorAvatarUrl,
+                    bodyText: text,
+                    containsSpoiler: containsSpoiler,
+                  );
+                  widget.onCreatePost?.call(text);
+                  if (ctx.mounted) {
+                    Navigator.pop(ctx);
+                  }
+                }
+              },
+              child: const Text('Post'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              if (controller.text.trim().isNotEmpty) {
-                widget.onCreatePost?.call(controller.text.trim());
-                Navigator.pop(ctx);
-              }
-            },
-            child: const Text('Post'),
-          ),
-        ],
       ),
     );
   }
 
-  void _showCommentSheet(String postId, String? replyToAuthor) {
+  void _showCommentSheet({
+    required String postId,
+    String? replyToAuthor,
+    required AuthFirestoreService authService,
+    required String uid,
+    required String authorName,
+  }) {
     final controller = TextEditingController();
     showModalBottomSheet(
       context: context,
@@ -107,14 +161,21 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
               Align(
                 alignment: Alignment.centerRight,
                 child: ElevatedButton(
-                  onPressed: () {
-                    if (controller.text.trim().isNotEmpty) {
-                      widget.onSubmitComment?.call(
-                        postId,
-                        controller.text.trim(),
-                        replyToAuthor,
+                  onPressed: () async {
+                    final text = controller.text.trim();
+                    if (text.isNotEmpty) {
+                      await authService.addPostComment(
+                        clubId: widget.clubId,
+                        postId: postId,
+                        authorId: uid,
+                        authorName: authorName,
+                        replyToAuthor: replyToAuthor,
+                        commentText: text,
                       );
-                      Navigator.pop(ctx);
+                      widget.onSubmitComment?.call(postId, text, replyToAuthor);
+                      if (ctx.mounted) {
+                        Navigator.pop(ctx);
+                      }
                     }
                   },
                   child: const Text('Send'),
@@ -131,66 +192,210 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final colors = context.appColors;
+    final authService = context.read<AuthFirestoreService>();
+    final uid = authService.currentFirebaseUser?.uid ?? '';
 
-    return Scaffold(
-      body: SafeArea(
-        child: Column(
-          children: [
-            PageTopBar(
-              showBackButton: true,
-              trailingAction: widget.isHost
-                  ? IconButton(
-                      icon: Icon(
-                        Icons.add,
-                        size: 28,
-                        color: colorScheme.onSurface,
-                      ),
-                      onPressed: _showNewHostPostDialog,
-                    )
-                  : const SizedBox(width: 48),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              'Discussion',
-              style: TextStyle(
-                fontSize: 26,
-                fontWeight: FontWeight.bold,
-                color: colorScheme.primary,
+    return StreamBuilder(
+      stream: authService.streamUserProfile(uid),
+      builder: (context, userSnap) {
+        final user = userSnap.data as AppUser?;
+        final hideSpoilersByDefault = user?.hideSpoilersByDefault ?? true;
+        final currentUsername = (user?.username.isNotEmpty ?? false)
+            ? user!.username
+            : 'Member';
+        final currentAvatarUrl = (user?.profileImageUrl.isNotEmpty ?? false)
+            ? user!.profileImageUrl
+            : null;
+
+        return StreamBuilder(
+          stream: authService.streamClubDetail(widget.clubId),
+          builder: (context, clubSnap) {
+            final dbClub = clubSnap.data as BookClubModel?;
+            final effectiveIsHost = dbClub != null
+                ? (dbClub.hostId == uid)
+                : widget.isHost;
+
+            return StreamBuilder(
+              stream: authService.streamClubPosts(
+                widget.clubId,
+                limit: _postLimit,
               ),
-            ),
-            const SizedBox(height: 16),
-            Expanded(
-              child: ListView.builder(
-                padding: const EdgeInsets.symmetric(horizontal: 24),
-                itemCount: widget.posts.length + 1,
-                itemBuilder: (context, index) {
-                  if (index == widget.posts.length) {
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      child: Column(
-                        children: [
-                          TextButton(
-                            onPressed: widget.onLoadOlderPosts,
-                            child: Text(
-                              'older posts',
-                              style: TextStyle(color: colors.textMuted),
-                            ),
+              builder: (context, postsSnap) {
+                final dbPosts = (postsSnap.data as List?) ?? const [];
+                final bool usingFallback =
+                    dbPosts.isEmpty && widget.posts.isNotEmpty;
+                final int postCount = usingFallback
+                    ? widget.posts.length
+                    : dbPosts.length;
+
+                return Scaffold(
+                  body: SafeArea(
+                    child: Column(
+                      children: [
+                        PageTopBar(
+                          showBackButton: true,
+                          trailingAction: effectiveIsHost
+                              ? IconButton(
+                                  icon: Icon(
+                                    Icons.add,
+                                    size: 28,
+                                    color: colorScheme.onSurface,
+                                  ),
+                                  onPressed: () => _showNewHostPostDialog(
+                                    effectiveIsHost: effectiveIsHost,
+                                    authService: authService,
+                                    uid: uid,
+                                    authorName: currentUsername,
+                                    authorAvatarUrl: currentAvatarUrl,
+                                  ),
+                                )
+                              : const SizedBox(width: 48),
+                        ),
+                        const SizedBox(height: 16),
+                        Text(
+                          'Discussion',
+                          style: TextStyle(
+                            fontSize: 26,
+                            fontWeight: FontWeight.bold,
+                            color: colorScheme.primary,
                           ),
-                          Icon(
-                            Icons.keyboard_arrow_down,
-                            color: colors.textMuted,
+                        ),
+                        const SizedBox(height: 16),
+                        Expanded(
+                          child: ListView.builder(
+                            padding: const EdgeInsets.symmetric(horizontal: 24),
+                            itemCount: postCount + 1,
+                            itemBuilder: (context, index) {
+                              if (index == postCount) {
+                                return Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 12,
+                                  ),
+                                  child: Column(
+                                    children: [
+                                      if (postCount == 0)
+                                        Padding(
+                                          padding: const EdgeInsets.only(
+                                            bottom: 16,
+                                          ),
+                                          child: Text(
+                                            'No discussion posts yet.',
+                                            style: TextStyle(
+                                              color: colors.textMuted,
+                                            ),
+                                          ),
+                                        ),
+                                      TextButton(
+                                        onPressed: () {
+                                          setState(() => _postLimit += 10);
+                                          widget.onLoadOlderPosts?.call();
+                                        },
+                                        child: Text(
+                                          'older posts',
+                                          style: TextStyle(
+                                            color: colors.textMuted,
+                                          ),
+                                        ),
+                                      ),
+                                      Icon(
+                                        Icons.keyboard_arrow_down,
+                                        color: colors.textMuted,
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              }
+
+                              if (usingFallback) {
+                                return widget.posts[index] as Widget;
+                              }
+
+                              final post =
+                                  dbPosts[index] as DiscussionPostModel;
+
+                              return StreamBuilder(
+                                stream: authService.streamPostComments(
+                                  widget.clubId,
+                                  post.id,
+                                ),
+                                builder: (context, commentsSnap) {
+                                  final rawComments =
+                                      (commentsSnap.data as List?) ?? const [];
+
+                                  final formattedReplies = rawComments.map((
+                                    item,
+                                  ) {
+                                    final c = item as Map;
+                                    final createdAt = c['createdAt'];
+                                    final formattedDate = createdAt is Timestamp
+                                        ? _formatDateTime(createdAt.toDate())
+                                        : '';
+                                    return {
+                                      'id': (c['id'] as String?) ?? '',
+                                      'authorName':
+                                          (c['authorName'] as String?) ??
+                                          'Member',
+                                      'replyToAuthor':
+                                          c['replyToAuthor'] as String?,
+                                      'bodyText':
+                                          (c['bodyText'] as String?) ?? '',
+                                      'formattedDate': formattedDate,
+                                      'reactions':
+                                          (c['reactions'] as Map?) ?? const {},
+                                    };
+                                  }).toList();
+
+                                  return DiscussionPostCard(
+                                    postId: post.id,
+                                    authorName: post.authorName,
+                                    authorAvatarUrl: post.authorAvatarUrl,
+                                    formattedDate: _formatDateTime(
+                                      post.createdAt,
+                                    ),
+                                    bodyText: post.bodyText,
+                                    containsSpoiler: post.containsSpoiler,
+                                    hideSpoilerByDefault: hideSpoilersByDefault,
+                                    commentCount: formattedReplies.length,
+                                    postReactions: post.reactions,
+                                    replies: formattedReplies,
+                                    onReactPost: (reactionKey) {
+                                      authService.reactToClubPost(
+                                        clubId: widget.clubId,
+                                        postId: post.id,
+                                        reactionKey: reactionKey,
+                                      );
+                                    },
+                                    onReactComment: (commentId, reactionKey) {
+                                      authService.reactToPostComment(
+                                        clubId: widget.clubId,
+                                        postId: post.id,
+                                        commentId: commentId,
+                                        reactionKey: reactionKey,
+                                      );
+                                    },
+                                    onReply: (replyToAuthor) =>
+                                        _showCommentSheet(
+                                          postId: post.id,
+                                          replyToAuthor: replyToAuthor,
+                                          authService: authService,
+                                          uid: uid,
+                                          authorName: currentUsername,
+                                        ),
+                                  );
+                                },
+                              );
+                            },
                           ),
-                        ],
-                      ),
-                    );
-                  }
-                  return widget.posts[index];
-                },
-              ),
-            ),
-          ],
-        ),
-      ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            );
+          },
+        );
+      },
     );
   }
 }

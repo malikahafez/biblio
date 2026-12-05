@@ -400,4 +400,84 @@ class AuthFirestoreService {
       'memberIds': FieldValue.arrayRemove([uid]),
     }, SetOptions(merge: true));
   }
+  //posts and comments:
+  Future createClubPost({
+    required String clubId,
+    required String authorId,
+    required String authorName,
+    String? authorAvatarUrl,
+    required String bodyText,
+    bool containsSpoiler = false,
+  }) async {
+    await _clubsCol.doc(clubId).collection('posts').add({
+      'authorId': authorId,
+      'authorName': authorName,
+      'authorAvatarUrl': authorAvatarUrl,
+      'bodyText': bodyText.trim(),
+      'containsSpoiler': containsSpoiler,
+      'commentCount': 0,
+      'reactions': {'like': 0, 'heart': 0, 'wow': 0, 'smile': 0},
+      'createdAt': Timestamp.fromDate(DateTime.now()),
+    });
+  }
+
+  Stream streamPostComments(String clubId, String postId) {
+    return _clubsCol
+        .doc(clubId)
+        .collection('posts')
+        .doc(postId)
+        .collection('comments')
+        .orderBy('createdAt', descending: false)
+        .snapshots()
+        .map((snap) => snap.docs.map((d) => {'id': d.id, ...d.data()}).toList());
+  }
+
+  Future addPostComment({
+    required String clubId,
+    required String postId,
+    required String authorId,
+    required String authorName,
+    String? replyToAuthor,
+    required String commentText,
+  }) async {
+    final postRef = _clubsCol.doc(clubId).collection('posts').doc(postId);
+    final batch = _db.batch();
+
+    final newCommentRef = postRef.collection('comments').doc();
+    batch.set(newCommentRef, {
+      'authorId': authorId,
+      'authorName': authorName,
+      'replyToAuthor': replyToAuthor,
+      'bodyText': commentText.trim(),
+      'reactions': {'like': 0, 'heart': 0, 'wow': 0, 'smile': 0},
+      'createdAt': Timestamp.fromDate(DateTime.now()),
+    });
+
+    batch.set(
+      postRef,
+      {'commentCount': FieldValue.increment(1)},
+      SetOptions(merge: true),
+    );
+
+    await batch.commit();
+  }
+
+  Future reactToPostComment({
+    required String clubId,
+    required String postId,
+    required String commentId,
+    required String reactionKey,
+  }) async {
+    await _clubsCol
+        .doc(clubId)
+        .collection('posts')
+        .doc(postId)
+        .collection('comments')
+        .doc(commentId)
+        .set({
+      'reactions': {
+        reactionKey: FieldValue.increment(1),
+      },
+    }, SetOptions(merge: true));
+  }
 }

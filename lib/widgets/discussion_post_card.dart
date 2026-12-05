@@ -1,28 +1,6 @@
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 
-class DiscussionCommentItem {
-  final String id;
-  final String authorName;
-  final String? authorAvatarUrl;
-  final String formattedDate;
-  final String text;
-  final bool containsSpoiler;
-  final Map<String, int> reactions;
-  final String? replyToAuthor;
-
-  const DiscussionCommentItem({
-    required this.id,
-    required this.authorName,
-    this.authorAvatarUrl,
-    required this.formattedDate,
-    required this.text,
-    this.containsSpoiler = false,
-    this.reactions = const {},
-    this.replyToAuthor,
-  });
-}
-
 class DiscussionPostCard extends StatefulWidget {
   final String postId;
   final String authorName;
@@ -32,12 +10,11 @@ class DiscussionPostCard extends StatefulWidget {
   final bool containsSpoiler;
   final bool hideSpoilerByDefault;
   final int commentCount;
-  final Map<String, int> postReactions;
-  final List<DiscussionCommentItem> previewComments;
-  final ValueChanged<String> onReactPost;
+  final Map postReactions;
+  final List replies;
+  final Function(String reactionKey) onReactPost;
   final Function(String commentId, String reactionKey) onReactComment;
   final Function(String? replyToAuthor) onReply;
-  final VoidCallback? onOpenFullThread;
 
   const DiscussionPostCard({
     super.key,
@@ -50,11 +27,10 @@ class DiscussionPostCard extends StatefulWidget {
     this.hideSpoilerByDefault = true,
     required this.commentCount,
     required this.postReactions,
-    this.previewComments = const [],
+    this.replies = const [],
     required this.onReactPost,
     required this.onReactComment,
     required this.onReply,
-    this.onOpenFullThread,
   });
 
   @override
@@ -62,102 +38,27 @@ class DiscussionPostCard extends StatefulWidget {
 }
 
 class _DiscussionPostCardState extends State<DiscussionPostCard> {
-  late bool _isPostMasked;
+  late bool _spoilerRevealed = !widget.containsSpoiler || !widget.hideSpoilerByDefault;
+  bool _showReplies = false;
 
   @override
-  void initState() {
-    super.initState();
-    _isPostMasked = widget.containsSpoiler && widget.hideSpoilerByDefault;
-  }
-
-  Widget _buildReactionBar({
-    required Map<String, int> counts,
-    required ValueChanged<String> onSelect,
-    required Color mutedColor,
-    required Color onSurfaceColor,
-    int? commentCount,
-    VoidCallback? onCommentTap,
-    bool showReplyLabel = false,
-    VoidCallback? onReplyTap,
-  }) {
-    final options = [
-      {'key': 'like', 'icon': Icons.thumb_up, 'color': Colors.amber.shade700},
-      {'key': 'heart', 'icon': Icons.favorite, 'color': Colors.redAccent},
-      {'key': 'wow', 'icon': Icons.sentiment_satisfied_alt, 'color': Colors.orange},
-      {'key': 'smile', 'icon': Icons.tag_faces, 'color': Colors.amber.shade600},
-    ];
-
-    return Row(
-      children: [
-        if (commentCount != null) ...[
-          GestureDetector(
-            onTap: onCommentTap,
-            child: Row(
-              children: [
-                Icon(
-                  Icons.chat_bubble_outline_rounded,
-                  size: 16,
-                  color: onSurfaceColor,
-                ),
-                const SizedBox(width: 4),
-                Text(
-                  '$commentCount',
-                  style: TextStyle(fontSize: 12, color: mutedColor),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 12),
-        ],
-        ...options.map((opt) {
-          final key = opt['key'] as String;
-          final count = counts[key] ?? 0;
-          return GestureDetector(
-            onTap: () => onSelect(key),
-            child: Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: Row(
-                children: [
-                  Icon(
-                    opt['icon'] as IconData,
-                    size: 16,
-                    color: opt['color'] as Color,
-                  ),
-                  if (count > 0) ...[
-                    const SizedBox(width: 2),
-                    Text(
-                      '$count',
-                      style: TextStyle(fontSize: 11, color: mutedColor),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          );
-        }),
-        const Spacer(),
-        if (showReplyLabel)
-          GestureDetector(
-            onTap: onReplyTap,
-            child: Text(
-              'reply',
-              style: TextStyle(
-                fontSize: 12,
-                color: mutedColor,
-              ),
-            ),
-          ),
-      ],
-    );
+  void didUpdateWidget(covariant DiscussionPostCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.containsSpoiler || !widget.hideSpoilerByDefault) {
+      _spoilerRevealed = true;
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final colors = context.appColors;
+    final effectiveCommentCount = widget.replies.isNotEmpty
+        ? widget.replies.length
+        : widget.commentCount;
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 18),
+      margin: const EdgeInsets.only(bottom: 14),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: colors.surfaceCard,
@@ -169,72 +70,61 @@ class _DiscussionPostCardState extends State<DiscussionPostCard> {
           Row(
             children: [
               CircleAvatar(
-                radius: 22,
-                backgroundColor: colorScheme.primary.withValues(alpha: 0.2),
+                radius: 18,
+                backgroundColor: colorScheme.surfaceContainerHighest,
                 backgroundImage: (widget.authorAvatarUrl != null &&
                         widget.authorAvatarUrl!.isNotEmpty)
                     ? NetworkImage(widget.authorAvatarUrl!)
                     : null,
                 child: (widget.authorAvatarUrl == null ||
                         widget.authorAvatarUrl!.isEmpty)
-                    ? Icon(Icons.person, color: colorScheme.primary)
+                    ? Icon(Icons.person, size: 18, color: colorScheme.primary)
                     : null,
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       widget.authorName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
+                        fontWeight: FontWeight.bold,
                         fontSize: 14,
-                        fontWeight: FontWeight.w600,
                         color: colorScheme.onSurface,
                       ),
                     ),
-                    const SizedBox(height: 2),
                     Text(
                       widget.formattedDate,
-                      style: TextStyle(fontSize: 11, color: colors.textMuted),
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: colors.textMuted,
+                      ),
                     ),
                   ],
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 14),
-          if (_isPostMasked)
-            GestureDetector(
-              onTap: () => setState(() => _isPostMasked = false),
+          const SizedBox(height: 12),
+          if (widget.containsSpoiler && !_spoilerRevealed)
+            InkWell(
+              onTap: () => setState(() => _spoilerRevealed = true),
               child: Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: colorScheme.primary.withValues(alpha: 0.14),
+                  color: colorScheme.surfaceContainerHighest,
                   borderRadius: BorderRadius.circular(8),
                 ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.visibility_off_outlined,
-                      size: 18,
-                      color: colorScheme.primary,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Spoiler detected — tap to reveal discussion post',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: colorScheme.primary,
-                        ),
-                      ),
-                    ),
-                  ],
+                child: Text(
+                  'Contains spoilers — tap to reveal',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    color: colors.textMuted,
+                  ),
                 ),
               ),
             )
@@ -243,124 +133,213 @@ class _DiscussionPostCardState extends State<DiscussionPostCard> {
               widget.bodyText,
               style: TextStyle(
                 fontSize: 14,
-                height: 1.45,
+                height: 1.4,
                 color: colorScheme.onSurface,
               ),
             ),
-          const SizedBox(height: 14),
-          _buildReactionBar(
-            counts: widget.postReactions,
-            onSelect: widget.onReactPost,
-            mutedColor: colors.textMuted,
-            onSurfaceColor: colorScheme.onSurface,
-            commentCount: widget.commentCount,
-            onCommentTap: () => widget.onReply(null),
-          ),
-          if (widget.previewComments.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            ...widget.previewComments.map((comment) {
-              return Column(
-                children: [
-                  Divider(height: 16, color: colorScheme.outlineVariant),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              _buildReactionChip(
+                emoji: '👍',
+                count: (widget.postReactions['like'] as num?)?.toInt() ?? 0,
+                onTap: () => widget.onReactPost('like'),
+                colorScheme: colorScheme,
+                colors: colors,
+              ),
+              const SizedBox(width: 6),
+              _buildReactionChip(
+                emoji: '❤️',
+                count: (widget.postReactions['heart'] as num?)?.toInt() ?? 0,
+                onTap: () => widget.onReactPost('heart'),
+                colorScheme: colorScheme,
+                colors: colors,
+              ),
+              const SizedBox(width: 6),
+              _buildReactionChip(
+                emoji: '😮',
+                count: (widget.postReactions['wow'] as num?)?.toInt() ?? 0,
+                onTap: () => widget.onReactPost('wow'),
+                colorScheme: colorScheme,
+                colors: colors,
+              ),
+              const Spacer(),
+              InkWell(
+                onTap: () => setState(() => _showReplies = !_showReplies),
+                borderRadius: BorderRadius.circular(8),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                  child: Row(
                     children: [
-                      CircleAvatar(
-                        radius: 17,
-                        backgroundColor:
-                            colorScheme.primary.withValues(alpha: 0.2),
-                        backgroundImage: (comment.authorAvatarUrl != null &&
-                                comment.authorAvatarUrl!.isNotEmpty)
-                            ? NetworkImage(comment.authorAvatarUrl!)
-                            : null,
-                        child: (comment.authorAvatarUrl == null ||
-                                comment.authorAvatarUrl!.isEmpty)
-                            ? Text(
-                                comment.authorName.isNotEmpty
-                                    ? comment.authorName[0].toUpperCase()
-                                    : 'U',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.bold,
-                                  color: colorScheme.primary,
-                                ),
-                              )
-                            : null,
+                      Icon(
+                        _showReplies
+                            ? Icons.chat_bubble
+                            : Icons.chat_bubble_outline,
+                        size: 16,
+                        color: colors.textMuted,
                       ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text(
-                                  comment.replyToAuthor != null
-                                      ? '${comment.authorName} ▸ @${comment.replyToAuthor}'
-                                      : comment.authorName,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: colorScheme.onSurface,
-                                  ),
-                                ),
-                                Text(
-                                  comment.formattedDate,
-                                  style: TextStyle(
-                                    fontSize: 10,
-                                    color: colors.textMuted,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              comment.text,
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: colorScheme.onSurface,
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            _buildReactionBar(
-                              counts: comment.reactions,
-                              onSelect: (key) =>
-                                  widget.onReactComment(comment.id, key),
-                              mutedColor: colors.textMuted,
-                              onSurfaceColor: colorScheme.onSurface,
-                              showReplyLabel: true,
-                              onReplyTap: () =>
-                                  widget.onReply(comment.authorName),
-                            ),
-                          ],
+                      const SizedBox(width: 4),
+                      Text(
+                        '$effectiveCommentCount',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: colors.textMuted,
                         ),
+                      ),
+                      Icon(
+                        _showReplies
+                            ? Icons.keyboard_arrow_up
+                            : Icons.keyboard_arrow_down,
+                        size: 16,
+                        color: colors.textMuted,
                       ),
                     ],
                   ),
-                ],
-              );
-            }),
-          ],
-          if (widget.onOpenFullThread != null) ...[
-            const SizedBox(height: 10),
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton(
-                onPressed: widget.onOpenFullThread,
+                ),
+              ),
+              const SizedBox(width: 4),
+              TextButton(
+                onPressed: () => widget.onReply(null),
                 style: TextButton.styleFrom(
-                  padding: EdgeInsets.zero,
-                  minimumSize: const Size(0, 28),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  minimumSize: const Size(0, 30),
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
                 child: Text(
-                  'open thread',
-                  style: TextStyle(fontSize: 12, color: colors.textMuted),
+                  'Reply',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: colorScheme.primary,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
-            ),
+            ],
+          ),
+          if (_showReplies) ...[
+            const SizedBox(height: 10),
+            Divider(height: 1, color: colorScheme.outlineVariant),
+            const SizedBox(height: 10),
+            if (widget.replies.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Text(
+                  'No replies yet.',
+                  style: TextStyle(fontSize: 12, color: colors.textMuted),
+                ),
+              )
+            else
+              ...widget.replies.map((rawReply) {
+                final reply = rawReply as Map;
+                final commentId = (reply['id'] as String?) ?? '';
+                final author = (reply['authorName'] as String?) ?? 'Member';
+                final replyTo = reply['replyToAuthor'] as String?;
+                final text = (reply['bodyText'] as String?) ?? '';
+                final dateStr = (reply['formattedDate'] as String?) ?? '';
+                final rawReacts = (reply['reactions'] as Map?) ?? const {};
+                final likeCount = (rawReacts['like'] as num?)?.toInt() ?? 0;
+
+                return Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: colorScheme.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              replyTo != null
+                                  ? '$author -> @$replyTo'
+                                  : author,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: colorScheme.primary,
+                              ),
+                            ),
+                          ),
+                          Text(
+                            dateStr,
+                            style: TextStyle(
+                              fontSize: 10,
+                              color: colors.textMuted,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        text,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: colorScheme.onSurface,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          _buildReactionChip(
+                            emoji: '👍',
+                            count: likeCount,
+                            onTap: () {
+                              if (commentId.isNotEmpty) {
+                                widget.onReactComment(commentId, 'like');
+                              }
+                            },
+                            colorScheme: colorScheme,
+                            colors: colors,
+                          ),
+                          const Spacer(),
+                          InkWell(
+                            onTap: () => widget.onReply(author),
+                            child: Text(
+                              'Reply',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: colorScheme.primary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                );
+              }),
           ],
         ],
+      ),
+    );
+  }
+
+  Widget _buildReactionChip({
+    required String emoji,
+    required int count,
+    required VoidCallback onTap,
+    required ColorScheme colorScheme,
+    required colors,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(
+          color: colorScheme.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Text(
+          '$emoji $count',
+          style: TextStyle(fontSize: 11, color: colors.textMuted),
+        ),
       ),
     );
   }

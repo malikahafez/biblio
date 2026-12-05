@@ -523,4 +523,111 @@ class AuthFirestoreService {
       'memberIds': FieldValue.arrayUnion([uid]),
     }, SetOptions(merge: true));
   }
+
+  //reading mode:
+  Stream streamBookIssueContent(String bookId, int issueNumber) {
+    return _booksCol
+        .doc(bookId)
+        .collection('issues')
+        .doc('issue_$issueNumber')
+        .snapshots()
+        .map((doc) {
+          if (!doc.exists || doc.data() == null) return null;
+          return SerialIssueModel.fromSnapshot(doc);
+        });
+  }
+
+  Stream streamSingleSerialProgress(String uid, String bookId) {
+    return _usersCol
+        .doc(uid)
+        .collection('serial_progress')
+        .doc(bookId)
+        .snapshots()
+        .map((doc) {
+          if (!doc.exists || doc.data() == null) return null;
+          return SerialProgressModel.fromSnapshot(doc);
+        });
+  }
+
+  Future updateIssueReadingProgress({
+    required String uid,
+    required String bookId,
+    required int currentIssue,
+    required int totalIssues,
+  }) async {
+    final safeTotal = totalIssues > 0 ? totalIssues : 1;
+    final ratio = (currentIssue / safeTotal).clamp(0.0, 1.0);
+    final isDone = currentIssue >= safeTotal;
+
+    await _usersCol.doc(uid).collection('serial_progress').doc(bookId).set({
+      'currentIssue': currentIssue,
+      'totalIssues': safeTotal,
+      'progress': ratio,
+      'status': isDone ? 'completed' : 'subscribed',
+      'updatedAt': Timestamp.fromDate(DateTime.now()),
+    }, SetOptions(merge: true));
+  }
+
+  Stream streamReaderPreferences(String uid) {
+    return _usersCol
+        .doc(uid)
+        .collection('preferences')
+        .doc('reader')
+        .snapshots()
+        .map((doc) => doc.data() ?? const {});
+  }
+
+  Future saveReaderPreferences({
+    required String uid,
+    required String theme,
+    required String fontFamily,
+    required double fontSize,
+    required double lineHeight,
+    required double horizontalMargin,
+  }) async {
+    await _usersCol.doc(uid).collection('preferences').doc('reader').set({
+      'theme': theme,
+      'fontFamily': fontFamily,
+      'fontSize': fontSize,
+      'lineHeight': lineHeight,
+      'horizontalMargin': horizontalMargin,
+      'updatedAt': Timestamp.fromDate(DateTime.now()),
+    }, SetOptions(merge: true));
+  }
+
+  Stream streamIssueNotes({
+    required String uid,
+    required String bookId,
+    required int issueNumber,
+  }) {
+    return _usersCol
+        .doc(uid)
+        .collection('serial_progress')
+        .doc(bookId)
+        .collection('notes')
+        .where('issueNumber', isEqualTo: issueNumber)
+        .orderBy('createdAt', descending: false)
+        .snapshots()
+        .map(
+          (snap) => snap.docs.map((d) => {'id': d.id, ...d.data()}).toList(),
+        );
+  }
+
+  Future addIssueNote({
+    required String uid,
+    required String bookId,
+    required int issueNumber,
+    required String text,
+  }) async {
+    await _usersCol
+        .doc(uid)
+        .collection('serial_progress')
+        .doc(bookId)
+        .collection('notes')
+        .add({
+          'issueNumber': issueNumber,
+          'text': text.trim(),
+          'createdAt': Timestamp.fromDate(DateTime.now()),
+        });
+  }
 }

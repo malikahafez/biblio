@@ -137,13 +137,65 @@ class BookModel {
   }
 }
 
+class SerialIssueModel {
+  final String bookId;
+  final int issueNumber;
+  final String title;
+  final String content;
+  final int wordCount;
+
+  const SerialIssueModel({
+    required this.bookId,
+    required this.issueNumber,
+    required this.title,
+    required this.content,
+    this.wordCount = 0,
+  });
+
+  factory SerialIssueModel.fromMap(String id, Map map) {
+    final parsedNum =
+        (map['issueNumber'] as num?)?.toInt() ??
+        int.tryParse(id.replaceFirst('issue_', '')) ??
+        1;
+    final body = (map['content'] as String?) ?? '';
+    return SerialIssueModel(
+      bookId: (map['bookId'] as String?) ?? '',
+      issueNumber: parsedNum,
+      title: (map['title'] as String?) ?? 'Issue $parsedNum',
+      content: body,
+      wordCount:
+          (map['wordCount'] as num?)?.toInt() ??
+          body.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).length,
+    );
+  }
+
+  factory SerialIssueModel.fromSnapshot(DocumentSnapshot doc) {
+    final data = doc.data() as Map?;
+    return SerialIssueModel.fromMap(doc.id, data ?? const {});
+  }
+
+  Map toMap() {
+    return {
+      'bookId': bookId,
+      'issueNumber': issueNumber,
+      'title': title,
+      'content': content,
+      'wordCount': wordCount,
+    };
+  }
+}
+
 class SerialProgressModel {
   final String bookId;
   final String userId;
   final String status; // 'subscribed' | 'paused' | 'completed'
   final int currentIssue;
+  final int unlockedIssuesCount;
+  final int totalIssues;
   final double progress; // 0.0 to 1.0
   final bool isPaused;
+  final int intervalHours;
+  final int preferredDeliveryHour;
   final DateTime updatedAt;
 
   const SerialProgressModel({
@@ -151,22 +203,38 @@ class SerialProgressModel {
     required this.userId,
     required this.status,
     required this.currentIssue,
+    this.unlockedIssuesCount = 1,
+    this.totalIssues = 20,
     required this.progress,
     this.isPaused = false,
+    this.intervalHours = 24,
+    this.preferredDeliveryHour = 9,
     required this.updatedAt,
   });
 
-  factory SerialProgressModel.fromMap(String bookId, Map<String, dynamic> map) {
+  factory SerialProgressModel.fromMap(String bookId, Map map) {
     final ts = map['updatedAt'];
+    final current = (map['currentIssue'] as num?)?.toInt() ?? 1;
+    final unlocked = (map['unlockedIssuesCount'] as num?)?.toInt() ?? current;
     return SerialProgressModel(
       bookId: bookId,
       userId: (map['userId'] as String?) ?? '',
       status: (map['status'] as String?) ?? 'subscribed',
-      currentIssue: (map['currentIssue'] as num?)?.toInt() ?? 1,
+      currentIssue: current,
+      unlockedIssuesCount: unlocked < 1 ? 1 : unlocked,
+      totalIssues: (map['totalIssues'] as num?)?.toInt() ?? 20,
       progress: ((map['progress'] as num?)?.toDouble() ?? 0.0).clamp(0.0, 1.0),
       isPaused: (map['isPaused'] as bool?) ?? false,
+      intervalHours: (map['intervalHours'] as num?)?.toInt() ?? 24,
+      preferredDeliveryHour:
+          (map['preferredDeliveryHour'] as num?)?.toInt() ?? 9,
       updatedAt: ts is Timestamp ? ts.toDate() : DateTime.now(),
     );
+  }
+
+  factory SerialProgressModel.fromSnapshot(DocumentSnapshot doc) {
+    final data = doc.data() as Map?;
+    return SerialProgressModel.fromMap(doc.id, data ?? const {});
   }
 
   Map<String, dynamic> toMap() {
@@ -174,8 +242,12 @@ class SerialProgressModel {
       'userId': userId,
       'status': status,
       'currentIssue': currentIssue,
+      'unlockedIssuesCount': unlockedIssuesCount,
+      'totalIssues': totalIssues,
       'progress': progress.clamp(0.0, 1.0),
       'isPaused': isPaused,
+      'intervalHours': intervalHours,
+      'preferredDeliveryHour': preferredDeliveryHour,
       'updatedAt': Timestamp.fromDate(updatedAt),
     };
   }
@@ -315,6 +387,72 @@ class DiscussionPostModel {
       'reactions': reactions,
       'commentCount': commentCount,
       'createdAt': Timestamp.fromDate(createdAt),
+    };
+  }
+}
+
+class SerialSubscriptionSchedule {
+  final String bookId;
+  final String userId;
+  final String status; // 'subscribed' | 'paused' | 'completed'
+  final int highestDownloadedIssue;
+  final int totalIssues;
+  final int intervalHours; // Default 24 (daily); customizable for premium
+  final int preferredDeliveryHour; // 0-23
+  final bool isCustomSchedule;
+  final DateTime lastDownloadedAt;
+  final DateTime nextDeliveryAt;
+
+  const SerialSubscriptionSchedule({
+    required this.bookId,
+    required this.userId,
+    this.status = 'subscribed',
+    required this.highestDownloadedIssue,
+    required this.totalIssues,
+    this.intervalHours = 24,
+    this.preferredDeliveryHour = 9,
+    this.isCustomSchedule = false,
+    required this.lastDownloadedAt,
+    required this.nextDeliveryAt,
+  });
+
+  factory SerialSubscriptionSchedule.fromMap(
+    String bookId,
+    Map<String, dynamic> map,
+  ) {
+    final lastTs = map['lastDownloadedAt'];
+    final nextTs = map['nextDeliveryAt'];
+    return SerialSubscriptionSchedule(
+      bookId: bookId,
+      userId: (map['userId'] as String?) ?? '',
+      status: (map['status'] as String?) ?? 'subscribed',
+      highestDownloadedIssue:
+          (map['highestDownloadedIssue'] as num?)?.toInt() ?? 1,
+      totalIssues: (map['totalIssues'] as num?)?.toInt() ?? 1,
+      intervalHours: (map['intervalHours'] as num?)?.toInt() ?? 24,
+      preferredDeliveryHour:
+          (map['preferredDeliveryHour'] as num?)?.toInt() ?? 9,
+      isCustomSchedule: (map['isCustomSchedule'] as bool?) ?? false,
+      lastDownloadedAt:
+          lastTs is Timestamp ? lastTs.toDate() : DateTime.now(),
+      nextDeliveryAt: nextTs is Timestamp
+          ? nextTs.toDate()
+          : DateTime.now().add(const Duration(hours: 24)),
+    );
+  }
+
+  Map<String, dynamic> toMap() {
+    return {
+      'userId': userId,
+      'status': status,
+      'highestDownloadedIssue': highestDownloadedIssue,
+      'totalIssues': totalIssues,
+      'intervalHours': intervalHours,
+      'preferredDeliveryHour': preferredDeliveryHour,
+      'isCustomSchedule': isCustomSchedule,
+      'lastDownloadedAt': Timestamp.fromDate(lastDownloadedAt),
+      'nextDeliveryAt': Timestamp.fromDate(nextDeliveryAt),
+      'updatedAt': Timestamp.fromDate(DateTime.now()),
     };
   }
 }

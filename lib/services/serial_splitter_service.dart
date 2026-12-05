@@ -1,4 +1,5 @@
-import '../models/serial_issue_model.dart';
+// import '../models/serial_issue_model.dart';
+import '../models/app_models.dart';
 
 class SerialSplitterService {
   const SerialSplitterService();

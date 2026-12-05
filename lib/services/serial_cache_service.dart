@@ -1,5 +1,6 @@
 import 'package:hive_flutter/hive_flutter.dart';
-import '../models/serial_issue_model.dart';
+// import '../models/serial_issue_model.dart';
+import '../models/app_models.dart';
 
 class SerialCacheService {
   static const String boxName = 'serialIssuesCacheBox';

@@ -327,4 +327,77 @@ class AuthFirestoreService {
       'reactions': {reactionKey: FieldValue.increment(1)},
     }, SetOptions(merge: true));
   }
+  //book club settings
+  Stream streamUsersList() {
+    return _usersCol
+        .snapshots()
+        .map((snap) => snap.docs.map(AppUser.fromSnapshot).toList());
+  }
+
+  Stream streamIsClubMuted(String uid, String clubId) {
+    return _usersCol
+        .doc(uid)
+        .collection('muted_clubs')
+        .doc(clubId)
+        .snapshots()
+        .map((doc) => doc.exists && ((doc.data()?['muted'] as bool?) ?? true));
+  }
+
+  Future setClubMuted({
+    required String uid,
+    required String clubId,
+    required bool muted,
+  }) async {
+    final docRef = _usersCol.doc(uid).collection('muted_clubs').doc(clubId);
+    if (muted) {
+      await docRef.set({
+        'muted': true,
+        'updatedAt': Timestamp.fromDate(DateTime.now()),
+      }, SetOptions(merge: true));
+    } else {
+      await docRef.delete();
+    }
+  }
+
+  Future updateBookClubSettings({
+    required String clubId,
+    String? name,
+    bool? isPrivate,
+    String? bookId,
+    String? bookTitle,
+    String? coverUrl,
+    bool updateGenre = false,
+    String? genre,
+    bool updateMaxParticipants = false,
+    int? maxParticipants,
+    bool updateDeadline = false,
+    DateTime? deadline,
+  }) async {
+    final updates = <String, dynamic>{
+      'updatedAt': Timestamp.fromDate(DateTime.now()),
+    };
+
+    if (name != null) updates['name'] = name;
+    if (isPrivate != null) updates['isPrivate'] = isPrivate;
+    if (bookId != null) updates['bookId'] = bookId;
+    if (bookTitle != null) updates['bookTitle'] = bookTitle;
+    if (coverUrl != null) updates['coverUrl'] = coverUrl;
+    if (updateGenre) updates['genre'] = genre;
+    if (updateMaxParticipants) updates['maxParticipants'] = maxParticipants;
+    if (updateDeadline) {
+      updates['deadline'] =
+          deadline != null ? Timestamp.fromDate(deadline) : null;
+    }
+
+    await _clubsCol.doc(clubId).set(updates, SetOptions(merge: true));
+  }
+
+  Future leaveBookClub({
+    required String uid,
+    required String clubId,
+  }) async {
+    await _clubsCol.doc(clubId).set({
+      'memberIds': FieldValue.arrayRemove([uid]),
+    }, SetOptions(merge: true));
+  }
 }

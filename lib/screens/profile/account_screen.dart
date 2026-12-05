@@ -1,8 +1,11 @@
-import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+
+import '../../models/app_models.dart';
 import '../../providers/theme_provider.dart';
+import '../../services/auth_firestore_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/collapsible_preferences_card.dart';
 import '../../widgets/error_banner.dart';
@@ -18,10 +21,10 @@ class AccountScreen extends StatefulWidget {
   final String joinedDate;
   final String? avatarUrl;
   final int clubsJoinedCount;
-  final List<String> badgeNames;
+  final List badgeNames;
   final bool hideSpoilersByDefault;
-  final ValueChanged<bool> onHideSpoilersChanged;
-  final List<MonthlyIssuePoint> monthlyStats;
+  final ValueChanged onHideSpoilersChanged;
+  final List monthlyStats;
   final VoidCallback? onPickAvatar;
   final VoidCallback? onProfileUpdated;
   final VoidCallback? onLogout;
@@ -50,10 +53,18 @@ class AccountScreen extends StatefulWidget {
 class _AccountScreenState extends State<AccountScreen> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
-  Future<bool> _isUsernameTakenByOther(String candidate) async {
-    final lower = candidate.trim().toLowerCase();
-    if (lower == widget.username.trim().toLowerCase()) return false;
+  String _formatDate(DateTime date) {
+    final day = date.day.toString().padLeft(2, '0');
+    final month = date.month.toString().padLeft(2, '0');
+    return '$day/$month/${date.year}';
+  }
 
+  Future _isUsernameTakenByOther(
+    String candidate,
+    String currentUsername,
+  ) async {
+    final lower = candidate.trim().toLowerCase();
+    if (lower == currentUsername.trim().toLowerCase()) return false;
     final query = await FirebaseFirestore.instance
         .collection('users')
         .where('usernameLower', isEqualTo: lower)
@@ -62,10 +73,12 @@ class _AccountScreenState extends State<AccountScreen> {
     return query.docs.isNotEmpty;
   }
 
-  Future<bool> _isEmailTakenByOther(String candidate) async {
+  Future _isEmailTakenByOther(
+    String candidate,
+    String currentEmail,
+  ) async {
     final trimmed = candidate.trim().toLowerCase();
-    if (trimmed == widget.email.trim().toLowerCase()) return false;
-
+    if (trimmed == currentEmail.trim().toLowerCase()) return false;
     final query = await FirebaseFirestore.instance
         .collection('users')
         .where('email', isEqualTo: candidate.trim())
@@ -74,9 +87,12 @@ class _AccountScreenState extends State<AccountScreen> {
     return query.docs.isNotEmpty;
   }
 
-  void _openEditProfileModal() {
-    final usernameCtrl = TextEditingController(text: widget.username);
-    final emailCtrl = TextEditingController(text: widget.email);
+  void _openEditProfileModal({
+    required String currentUsername,
+    required String currentEmail,
+  }) {
+    final usernameCtrl = TextEditingController(text: currentUsername);
+    final emailCtrl = TextEditingController(text: currentEmail);
     final passwordCtrl = TextEditingController();
     bool isSaving = false;
     String? errorMsg;
@@ -151,7 +167,6 @@ class _AccountScreenState extends State<AccountScreen> {
                           errorMsg = null;
                           isSaving = true;
                         });
-
                         try {
                           final nextUsername = usernameCtrl.text.trim();
                           final nextEmail = emailCtrl.text.trim();
@@ -165,16 +180,22 @@ class _AccountScreenState extends State<AccountScreen> {
                             });
                             return;
                           }
-
-                          if (await _isUsernameTakenByOther(nextUsername)) {
+                          if (await _isUsernameTakenByOther(
+                                nextUsername,
+                                currentUsername,
+                              ) ==
+                              true) {
                             setModalState(() {
                               errorMsg = 'That username is already taken.';
                               isSaving = false;
                             });
                             return;
                           }
-
-                          if (await _isEmailTakenByOther(nextEmail)) {
+                          if (await _isEmailTakenByOther(
+                                nextEmail,
+                                currentEmail,
+                              ) ==
+                              true) {
                             setModalState(() {
                               errorMsg =
                                   'That email is already associated with an account.';
@@ -185,7 +206,7 @@ class _AccountScreenState extends State<AccountScreen> {
 
                           final user = FirebaseAuth.instance.currentUser;
                           if (user != null) {
-                            if (nextEmail != widget.email) {
+                            if (nextEmail != currentEmail) {
                               await user.verifyBeforeUpdateEmail(nextEmail);
                             }
                             if (nextPassword.isNotEmpty) {
@@ -199,7 +220,6 @@ class _AccountScreenState extends State<AccountScreen> {
                               }
                               await user.updatePassword(nextPassword);
                             }
-
                             await FirebaseFirestore.instance
                                 .collection('users')
                                 .doc(user.uid)
@@ -240,7 +260,7 @@ class _AccountScreenState extends State<AccountScreen> {
     );
   }
 
-  Future<void> _handleLogout() async {
+  Future _handleLogout() async {
     Navigator.of(context).pop();
     await FirebaseAuth.instance.signOut();
     widget.onLogout?.call();
@@ -251,6 +271,8 @@ class _AccountScreenState extends State<AccountScreen> {
     final colorScheme = Theme.of(context).colorScheme;
     final colors = context.appColors;
     final themeProvider = context.watch<ThemeProvider>();
+    final authService = context.read<AuthFirestoreService>();
+    final uid = authService.currentFirebaseUser?.uid ?? '';
 
     final extraMenuItems = [
       'Setting 1',
@@ -261,182 +283,288 @@ class _AccountScreenState extends State<AccountScreen> {
       'Setting 6',
     ];
 
-    return Scaffold(
-      key: _scaffoldKey,
-      endDrawer: Drawer(
-        width: MediaQuery.of(context).size.width * 0.56,
-        backgroundColor: colorScheme.surface,
-        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.zero),
-        child: Column(
-          children: [
-            Container(
-              height: 52,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              color: colors.topBarBackground,
-              alignment: Alignment.centerRight,
-              child: IconButton(
-                icon: Icon(Icons.close, color: colorScheme.onSurface),
-                onPressed: () => Navigator.of(context).pop(),
-              ),
-            ),
-            Expanded(
-              child: ListView.separated(
-                padding: EdgeInsets.zero,
-                itemCount: extraMenuItems.length + 1,
-                separatorBuilder: (_, _) => Divider(
-                  height: 1,
-                  color: colorScheme.outlineVariant,
-                ),
-                itemBuilder: (context, index) {
-                  if (index == extraMenuItems.length) {
-                    return ListTile(
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 20,
-                        vertical: 6,
-                      ),
-                      title: Text(
-                        'Log out',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w500,
-                          color: colorScheme.error,
-                        ),
-                      ),
-                      onTap: _handleLogout,
-                    );
-                  }
+    return StreamBuilder(
+      stream: authService.streamUserProfile(uid),
+      builder: (context, userSnap) {
+        final dbUser = userSnap.data as AppUser?;
 
-                  final label = extraMenuItems[index];
-                  return ListTile(
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 20,
-                      vertical: 6,
-                    ),
-                    title: Text(
-                      label,
-                      style: TextStyle(
-                        fontSize: 15,
-                        color: colorScheme.onSurface,
-                      ),
-                    ),
-                    onTap: () {
-                      Navigator.of(context).pop();
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text('Opened $label')),
-                      );
-                    },
-                  );
-                },
-              ),
-            ),
-          ],
-        ),
-      ),
-      body: SafeArea(
-        child: Column(
-          children: [
-            Container(
-              height: 52,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              color: colors.topBarBackground,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  IconButton(
-                    icon: Icon(
-                      Icons.menu,
-                      size: 28,
-                      color: colorScheme.onSurface,
-                    ),
-                    onPressed: () => _scaffoldKey.currentState?.openEndDrawer(),
-                  ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
-                child: Column(
-                  children: [
-                    Text(
-                      'Account',
-                      style: TextStyle(
-                        fontSize: 28,
-                        fontWeight: FontWeight.bold,
-                        color: colorScheme.primary,
-                      ),
-                    ),
-                    const SizedBox(height: 18),
-                    LibraryCardWidget(
-                      username: widget.username,
-                      fullName: widget.fullName,
-                      joinedDate: widget.joinedDate,
-                      avatarUrl: widget.avatarUrl,
-                      clubsJoinedCount: widget.clubsJoinedCount,
-                      badgeNames: widget.badgeNames,
-                      onEditTap: _openEditProfileModal,
-                    ),
-                    const SizedBox(height: 24),
-                    Text(
-                      'Preferences',
-                      style: TextStyle(
-                        fontSize: 26,
-                        fontWeight: FontWeight.bold,
-                        color: colorScheme.primary,
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    CollapsiblePreferencesCard(
-                      groups: [
-                        PreferenceGroupSection(
-                          title: 'Appearance & Spoilers',
-                          initiallyExpanded: true,
-                          options: [
-                            PreferenceOptionItem(
-                              label: 'Dark Mode',
-                              value: themeProvider.isDarkMode,
-                              onChanged: (val) =>
-                                  themeProvider.toggleTheme(val),
+        final resolvedUsername = (dbUser?.username.isNotEmpty ?? false)
+            ? dbUser!.username
+            : widget.username;
+        final resolvedFullName = (dbUser?.fullName.isNotEmpty ?? false)
+            ? dbUser!.fullName
+            : (resolvedUsername.isNotEmpty
+                ? resolvedUsername
+                : widget.fullName);
+        final resolvedEmail = (dbUser?.email.isNotEmpty ?? false)
+            ? dbUser!.email
+            : (authService.currentFirebaseUser?.email ?? widget.email);
+        final resolvedJoinedDate = dbUser != null
+            ? _formatDate(dbUser.createdAt)
+            : widget.joinedDate;
+        final resolvedAvatarUrl =
+            (dbUser?.profileImageUrl.isNotEmpty ?? false)
+                ? dbUser!.profileImageUrl
+                : widget.avatarUrl;
+        final resolvedBadges = dbUser != null
+            ? dbUser.badgeNames
+            : widget.badgeNames.map((b) => b.toString()).toList();
+        final resolvedHideSpoilers =
+            dbUser?.hideSpoilersByDefault ?? widget.hideSpoilersByDefault;
+
+        return StreamBuilder(
+          stream: authService.streamUserClubs(uid),
+          builder: (context, clubsSnap) {
+            final dbClubs = (clubsSnap.data as List?) ?? const [];
+            final resolvedClubsCount = clubsSnap.hasData
+                ? dbClubs.length
+                : widget.clubsJoinedCount;
+
+            return StreamBuilder(
+              stream: authService.streamUserMonthlyStats(uid),
+              builder: (context, statsSnap) {
+                final rawStats = (statsSnap.data as List?) ?? const [];
+                final List resolvedMonthlyStats;
+                if (statsSnap.hasData) {
+                  resolvedMonthlyStats = rawStats.map((item) {
+                    final m = item as Map;
+                    return MonthlyIssuePoint(
+                      label: (m['label'] as String?) ?? '',
+                      issuesRead: (m['issuesRead'] as num?)?.toInt() ?? 0,
+                    );
+                  }).toList();
+                } else {
+                  resolvedMonthlyStats = widget.monthlyStats;
+                }
+
+                return StreamBuilder(
+                  stream: authService.streamPushNotificationsEnabled(uid),
+                  builder: (context, pushSnap) {
+                    final pushEnabled = (pushSnap.data as bool?) ?? true;
+
+                    return Scaffold(
+                      key: _scaffoldKey,
+                      endDrawer: Drawer(
+                        width: MediaQuery.of(context).size.width * 0.56,
+                        backgroundColor: colorScheme.surface,
+                        shape: const RoundedRectangleBorder(
+                          borderRadius: BorderRadius.zero,
+                        ),
+                        child: Column(
+                          children: [
+                            Container(
+                              height: 52,
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 12),
+                              color: colors.topBarBackground,
+                              alignment: Alignment.centerRight,
+                              child: IconButton(
+                                icon: Icon(
+                                  Icons.close,
+                                  color: colorScheme.onSurface,
+                                ),
+                                onPressed: () => Navigator.of(context).pop(),
+                              ),
                             ),
-                            PreferenceOptionItem(
-                              label: 'Hide Spoilers by Default',
-                              value: widget.hideSpoilersByDefault,
-                              onChanged: widget.onHideSpoilersChanged,
+                            Expanded(
+                              child: ListView.separated(
+                                padding: EdgeInsets.zero,
+                                itemCount: extraMenuItems.length + 1,
+                                separatorBuilder: (_, _) => Divider(
+                                  height: 1,
+                                  color: colorScheme.outlineVariant,
+                                ),
+                                itemBuilder: (context, index) {
+                                  if (index == extraMenuItems.length) {
+                                    return ListTile(
+                                      contentPadding:
+                                          const EdgeInsets.symmetric(
+                                        horizontal: 20,
+                                        vertical: 6,
+                                      ),
+                                      title: Text(
+                                        'Log out',
+                                        style: TextStyle(
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w500,
+                                          color: colorScheme.error,
+                                        ),
+                                      ),
+                                      onTap: _handleLogout,
+                                    );
+                                  }
+                                  final label = extraMenuItems[index];
+                                  return ListTile(
+                                    contentPadding: const EdgeInsets.symmetric(
+                                      horizontal: 20,
+                                      vertical: 6,
+                                    ),
+                                    title: Text(
+                                      label,
+                                      style: TextStyle(
+                                        fontSize: 15,
+                                        color: colorScheme.onSurface,
+                                      ),
+                                    ),
+                                    onTap: () {
+                                      Navigator.of(context).pop();
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
+                                        SnackBar(
+                                          content: Text('Opened $label'),
+                                        ),
+                                      );
+                                    },
+                                  );
+                                },
+                              ),
                             ),
                           ],
                         ),
-                        PreferenceGroupSection(
-                          title: 'Notifications',
-                          initiallyExpanded: false,
-                          options: [
-                            PreferenceOptionItem(
-                              label: 'Push Notifications',
-                              value: true,
-                              onChanged: (_) {},
+                      ),
+                      body: SafeArea(
+                        child: Column(
+                          children: [
+                            Container(
+                              height: 52,
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 12),
+                              color: colors.topBarBackground,
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.end,
+                                children: [
+                                  IconButton(
+                                    icon: Icon(
+                                      Icons.menu,
+                                      size: 28,
+                                      color: colorScheme.onSurface,
+                                    ),
+                                    onPressed: () => _scaffoldKey.currentState
+                                        ?.openEndDrawer(),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Expanded(
+                              child: SingleChildScrollView(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 24,
+                                  vertical: 20,
+                                ),
+                                child: Column(
+                                  children: [
+                                    Text(
+                                      'Account',
+                                      style: TextStyle(
+                                        fontSize: 28,
+                                        fontWeight: FontWeight.bold,
+                                        color: colorScheme.primary,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 18),
+                                    LibraryCardWidget(
+                                      username: resolvedUsername,
+                                      fullName: resolvedFullName,
+                                      joinedDate: resolvedJoinedDate,
+                                      avatarUrl: resolvedAvatarUrl,
+                                      clubsJoinedCount: resolvedClubsCount,
+                                      badgeNames: resolvedBadges,
+                                      onEditTap: () => _openEditProfileModal(
+                                        currentUsername: resolvedUsername,
+                                        currentEmail: resolvedEmail,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 24),
+                                    Text(
+                                      'Preferences',
+                                      style: TextStyle(
+                                        fontSize: 26,
+                                        fontWeight: FontWeight.bold,
+                                        color: colorScheme.primary,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 14),
+                                    CollapsiblePreferencesCard(
+                                      groups: [
+                                        PreferenceGroupSection(
+                                          title: 'Appearance & Spoilers',
+                                          initiallyExpanded: true,
+                                          options: [
+                                            PreferenceOptionItem(
+                                              label: 'Dark Mode',
+                                              value: themeProvider.isDarkMode,
+                                              onChanged: (val) => themeProvider
+                                                  .toggleTheme(val),
+                                            ),
+                                            PreferenceOptionItem(
+                                              label:
+                                                  'Hide Spoilers by Default',
+                                              value: resolvedHideSpoilers,
+                                              onChanged: (val) {
+                                                if (uid.isNotEmpty) {
+                                                  authService
+                                                      .updateSpoilerPreference(
+                                                    uid,
+                                                    val,
+                                                  );
+                                                }
+                                                widget.onHideSpoilersChanged(
+                                                  val,
+                                                );
+                                              },
+                                            ),
+                                          ],
+                                        ),
+                                        PreferenceGroupSection(
+                                          title: 'Notifications',
+                                          initiallyExpanded: false,
+                                          options: [
+                                            PreferenceOptionItem(
+                                              label: 'Push Notifications',
+                                              value: pushEnabled,
+                                              onChanged: (val) {
+                                                if (uid.isNotEmpty) {
+                                                  authService
+                                                      .updatePushNotificationsEnabled(
+                                                    uid,
+                                                    val,
+                                                  );
+                                                }
+                                              },
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 24),
+                                    Text(
+                                      'Statistics',
+                                      style: TextStyle(
+                                        fontSize: 26,
+                                        fontWeight: FontWeight.bold,
+                                        color: colorScheme.primary,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 16),
+                                    MonthlyIssuesChart(
+                                      points: resolvedMonthlyStats.cast(),
+                                    ),
+                                    const SizedBox(height: 16),
+                                  ],
+                                ),
+                              ),
                             ),
                           ],
                         ),
-                      ],
-                    ),
-                    const SizedBox(height: 24),
-                    Text(
-                      'Statistics',
-                      style: TextStyle(
-                        fontSize: 26,
-                        fontWeight: FontWeight.bold,
-                        color: colorScheme.primary,
                       ),
-                    ),
-                    const SizedBox(height: 16),
-                    MonthlyIssuesChart(points: widget.monthlyStats),
-                    const SizedBox(height: 16),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
+                    );
+                  },
+                );
+              },
+            );
+          },
+        );
+      },
     );
   }
 }

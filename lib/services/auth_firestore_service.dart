@@ -239,6 +239,21 @@ class AuthFirestoreService {
         .delete();
   }
 
+  //notifications settings:
+  Stream streamPushNotificationsEnabled(String uid) {
+    return _usersCol.doc(uid).snapshots().map((doc) {
+      if (!doc.exists || doc.data() == null) return true;
+      final data = doc.data() as Map;
+      return (data['pushNotificationsEnabled'] as bool?) ?? true;
+    });
+  }
+
+  Future updatePushNotificationsEnabled(String uid, bool enabled) async {
+    await _usersCol.doc(uid).set({
+      'pushNotificationsEnabled': enabled,
+    }, SetOptions(merge: true));
+  }
+
   //tbr list stuff
   Stream streamUserTbrLists(String uid) {
     return _usersCol

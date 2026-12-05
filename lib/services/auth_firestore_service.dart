@@ -480,4 +480,13 @@ class AuthFirestoreService {
       },
     }, SetOptions(merge: true));
   }
+  //join book club
+  Future joinBookClub({
+    required String uid,
+    required String clubId,
+  }) async {
+    await _clubsCol.doc(clubId).set({
+      'memberIds': FieldValue.arrayUnion([uid]),
+    }, SetOptions(merge: true));
+  }
 }

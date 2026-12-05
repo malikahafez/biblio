@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
+
+import '../../models/app_models.dart';
+import '../../services/auth_firestore_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/page_top_bar.dart';
 
@@ -43,164 +47,293 @@ class _BookClubPreviewScreenState extends State<BookClubPreviewScreen> {
     );
   }
 
-  Future<void> _handleJoin() async {
-    if (_hasJoined) {
+  Future _handleJoin({
+    required AuthFirestoreService authService,
+    required String uid,
+    required bool alreadyJoined,
+  }) async {
+    if (alreadyJoined) {
       widget.onJoined?.call();
       return;
     }
+    if (uid.isEmpty) return;
 
     setState(() => _isJoining = true);
-    // Hook up Firestore arrayUnion on /bookClubs/{clubId} members here
-    await Future<void>.delayed(const Duration(milliseconds: 300));
-    if (!mounted) return;
-    setState(() {
-      _isJoining = false;
-      _hasJoined = true;
-    });
-    widget.onJoined?.call();
+    try {
+      await authService.joinBookClub(uid: uid, clubId: widget.clubId);
+      if (!mounted) return;
+      setState(() {
+        _isJoining = false;
+        _hasJoined = true;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Joined book club!')),
+      );
+      widget.onJoined?.call();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isJoining = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not join club: $e')),
+      );
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final colors = context.appColors;
+    final authService = context.read<AuthFirestoreService>();
+    final uid = authService.currentFirebaseUser?.uid ?? '';
 
-    return Scaffold(
-      body: SafeArea(
-        child: Column(
-          children: [
-            PageTopBar(
-              showBackButton: true,
-              trailingAction: IconButton(
-                icon: Icon(
-                  Icons.send_outlined,
-                  size: 22,
-                  color: colorScheme.onSurface,
-                ),
-                onPressed: _shareClubLink,
-              ),
-            ),
-            Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 20),
-                child: Column(
-                  children: [
-                    Text(
-                      widget.clubName,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 26,
-                        fontWeight: FontWeight.bold,
-                        color: colorScheme.primary,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      '${widget.memberCount} members',
-                      style: TextStyle(fontSize: 13, color: colors.textMuted),
-                    ),
-                    Text(
-                      '(${widget.genre})',
-                      style: TextStyle(fontSize: 12, color: colors.textMuted),
-                    ),
-                    const SizedBox(height: 20),
-                    Row(
+    return StreamBuilder(
+      stream: authService.streamClubDetail(widget.clubId),
+      builder: (context, clubSnap) {
+        final dbClub = clubSnap.data as BookClubModel?;
+
+        final resolvedClubName = (dbClub?.name.isNotEmpty ?? false)
+            ? dbClub!.name
+            : widget.clubName;
+        final resolvedMemberCount = dbClub != null
+            ? dbClub.memberIds.length
+            : widget.memberCount;
+        final resolvedGenre = (dbClub?.genre != null && dbClub!.genre!.isNotEmpty)
+            ? dbClub.genre!
+            : widget.genre;
+        final hostId = dbClub?.hostId ?? '';
+        final bookId = dbClub?.bookId ?? '';
+        final alreadyMemberInDb =
+            dbClub != null && uid.isNotEmpty && dbClub.memberIds.contains(uid);
+        final effectiveJoined = _hasJoined || alreadyMemberInDb;
+
+        return StreamBuilder(
+          stream: authService.streamUsersList(),
+          builder: (context, usersSnap) {
+            final allUsers = (usersSnap.data as List?) ?? const [];
+            final matchedHosts = allUsers
+                .where((u) => (u as AppUser).uid == hostId)
+                .toList();
+            final hostUser = matchedHosts.isNotEmpty
+                ? matchedHosts.first as AppUser
+                : null;
+
+            final resolvedHostName = (hostUser?.username.isNotEmpty ?? false)
+                ? hostUser!.username
+                : ((hostUser?.fullName.isNotEmpty ?? false)
+                    ? hostUser!.fullName
+                    : widget.hostName);
+            final resolvedHostAvatar =
+                (hostUser?.profileImageUrl.isNotEmpty ?? false)
+                    ? hostUser!.profileImageUrl
+                    : widget.hostAvatarUrl;
+
+            return StreamBuilder(
+              stream: authService.streamBooks(),
+              builder: (context, booksSnap) {
+                final allBooks = (booksSnap.data as List?) ?? const [];
+                final matchedBooks = allBooks
+                    .where((b) => (b as BookModel).id == bookId)
+                    .toList();
+                final dbBook = matchedBooks.isNotEmpty
+                    ? matchedBooks.first as BookModel
+                    : null;
+
+                final resolvedBannerUrl = (dbClub?.coverUrl != null &&
+                        dbClub!.coverUrl!.isNotEmpty)
+                    ? dbClub.coverUrl
+                    : (dbBook?.coverUrl ?? widget.bannerUrl);
+
+                final String resolvedDescription;
+                if (dbClub != null) {
+                  final readingTitle = dbClub.bookTitle.isNotEmpty
+                      ? dbClub.bookTitle
+                      : (dbBook?.title ?? '');
+                  final summaryText = dbBook?.summary ?? '';
+                  if (readingTitle.isNotEmpty && summaryText.isNotEmpty) {
+                    resolvedDescription =
+                        'Currently reading: $readingTitle\n\n$summaryText';
+                  } else if (readingTitle.isNotEmpty) {
+                    resolvedDescription = 'Currently reading: $readingTitle';
+                  } else {
+                    resolvedDescription = widget.description;
+                  }
+                } else {
+                  resolvedDescription = widget.description;
+                }
+
+                return Scaffold(
+                  body: SafeArea(
+                    child: Column(
                       children: [
-                        CircleAvatar(
-                          radius: 22,
-                          backgroundColor: colorScheme.primary.withValues(alpha: 0.2),
-                          backgroundImage: (widget.hostAvatarUrl != null &&
-                                  widget.hostAvatarUrl!.isNotEmpty)
-                              ? NetworkImage(widget.hostAvatarUrl!)
-                              : null,
-                          child: (widget.hostAvatarUrl == null ||
-                                  widget.hostAvatarUrl!.isEmpty)
-                              ? Icon(Icons.person, color: colorScheme.primary)
-                              : null,
+                        PageTopBar(
+                          showBackButton: true,
+                          trailingAction: IconButton(
+                            icon: Icon(
+                              Icons.send_outlined,
+                              size: 22,
+                              color: colorScheme.onSurface,
+                            ),
+                            onPressed: _shareClubLink,
+                          ),
                         ),
-                        const SizedBox(width: 14),
                         Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Container(
-                                height: 8,
-                                decoration: BoxDecoration(
-                                  color: colorScheme.onSurface.withValues(alpha: 0.75),
-                                  borderRadius: BorderRadius.circular(4),
+                          child: SingleChildScrollView(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 28,
+                              vertical: 20,
+                            ),
+                            child: Column(
+                              children: [
+                                Text(
+                                  resolvedClubName,
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 26,
+                                    fontWeight: FontWeight.bold,
+                                    color: colorScheme.primary,
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                'Hosted by ${widget.hostName}',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: colors.textMuted,
+                                const SizedBox(height: 6),
+                                Text(
+                                  '$resolvedMemberCount members',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    color: colors.textMuted,
+                                  ),
                                 ),
-                              ),
-                            ],
+                                Text(
+                                  '($resolvedGenre)',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: colors.textMuted,
+                                  ),
+                                ),
+                                const SizedBox(height: 20),
+                                Row(
+                                  children: [
+                                    CircleAvatar(
+                                      radius: 22,
+                                      backgroundColor: colorScheme.primary
+                                          .withValues(alpha: 0.2),
+                                      backgroundImage: (resolvedHostAvatar !=
+                                                  null &&
+                                              resolvedHostAvatar.isNotEmpty)
+                                          ? NetworkImage(resolvedHostAvatar)
+                                          : null,
+                                      child: (resolvedHostAvatar == null ||
+                                              resolvedHostAvatar.isEmpty)
+                                          ? Icon(
+                                              Icons.person,
+                                              color: colorScheme.primary,
+                                            )
+                                          : null,
+                                    ),
+                                    const SizedBox(width: 14),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Container(
+                                            height: 8,
+                                            decoration: BoxDecoration(
+                                              color: colorScheme.onSurface
+                                                  .withValues(alpha: 0.75),
+                                              borderRadius:
+                                                  BorderRadius.circular(4),
+                                            ),
+                                          ),
+                                          const SizedBox(height: 4),
+                                          Text(
+                                            'Hosted by $resolvedHostName',
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              color: colors.textMuted,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 18),
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(8),
+                                  child: Container(
+                                    height: 175,
+                                    width: double.infinity,
+                                    color: colors.surfaceCard,
+                                    child: (resolvedBannerUrl != null &&
+                                            resolvedBannerUrl.isNotEmpty)
+                                        ? Image.network(
+                                            resolvedBannerUrl,
+                                            fit: BoxFit.cover,
+                                            errorBuilder: (_, _, _) => Icon(
+                                              Icons.menu_book_outlined,
+                                              size: 42,
+                                              color: colors.textMuted,
+                                            ),
+                                          )
+                                        : Icon(
+                                            Icons.menu_book_outlined,
+                                            size: 42,
+                                            color: colors.textMuted,
+                                          ),
+                                  ),
+                                ),
+                                const SizedBox(height: 20),
+                                Text(
+                                  resolvedDescription,
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    color: colors.textMuted,
+                                    height: 1.45,
+                                  ),
+                                ),
+                                const SizedBox(height: 28),
+                                SizedBox(
+                                  width: 160,
+                                  height: 44,
+                                  child: ElevatedButton(
+                                    onPressed: _isJoining
+                                        ? null
+                                        : () => _handleJoin(
+                                              authService: authService,
+                                              uid: uid,
+                                              alreadyJoined: effectiveJoined,
+                                            ),
+                                    child: _isJoining
+                                        ? SizedBox(
+                                            width: 18,
+                                            height: 18,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                              color: colorScheme.onPrimary,
+                                            ),
+                                          )
+                                        : Text(
+                                            effectiveJoined ? 'Joined' : 'join',
+                                            style: const TextStyle(
+                                              fontSize: 16,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 18),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
-                      child: Container(
-                        height: 175,
-                        width: double.infinity,
-                        color: colors.surfaceCard,
-                        child: (widget.bannerUrl != null &&
-                                widget.bannerUrl!.isNotEmpty)
-                            ? Image.network(widget.bannerUrl!, fit: BoxFit.cover)
-                            : Icon(
-                                Icons.menu_book_outlined,
-                                size: 42,
-                                color: colors.textMuted,
-                              ),
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-                    Text(
-                      widget.description,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 14,
-                        color: colors.textMuted,
-                        height: 1.45,
-                      ),
-                    ),
-                    const SizedBox(height: 28),
-                    SizedBox(
-                      width: 160,
-                      height: 44,
-                      child: ElevatedButton(
-                        onPressed: _isJoining ? null : _handleJoin,
-                        child: _isJoining
-                            ? SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: colorScheme.onPrimary,
-                                ),
-                              )
-                            : Text(
-                                _hasJoined ? 'Joined' : 'join',
-                                style: const TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
+                  ),
+                );
+              },
+            );
+          },
+        );
+      },
     );
   }
 }

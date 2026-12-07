@@ -3,12 +3,17 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+
 import '../../services/auth_firestore_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/auth_header.dart';
 import '../../widgets/labeled_text_field.dart';
 import '../../widgets/primary_button.dart';
 import '../../widgets/error_banner.dart';
+
+import 'package:flutter/foundation.dart';
+
+import '../../services/database_seeder_service.dart';
 
 class LoginScreen extends StatefulWidget {
   final VoidCallback onNavigateToSignUp;
@@ -127,11 +132,14 @@ class _LoginScreenState extends State<LoginScreen> {
                       obscureText: _obscurePassword,
                       suffixIcon: IconButton(
                         icon: Icon(
-                          _obscurePassword ? Icons.visibility_off : Icons.visibility,
+                          _obscurePassword
+                              ? Icons.visibility_off
+                              : Icons.visibility,
                           color: muted,
                         ),
-                        onPressed: () =>
-                            setState(() => _obscurePassword = !_obscurePassword),
+                        onPressed: () => setState(
+                          () => _obscurePassword = !_obscurePassword,
+                        ),
                       ),
                       validator: (val) {
                         if (val == null || val.isEmpty) {
@@ -146,6 +154,38 @@ class _LoginScreenState extends State<LoginScreen> {
                       isLoading: _isLoading,
                       onPressed: _handleLogin,
                     ),
+                    if (kDebugMode)
+                      TextButton.icon(
+                        onPressed: () async {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Seeding test accounts & Firestore data...',
+                              ),
+                            ),
+                          );
+                          try {
+                            await DatabaseSeederService().seedAllTestData();
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                    'Seeded! Login with premium@biblio.app or free@biblio.app (Biblio123!)',
+                                  ),
+                                ),
+                              );
+                            }
+                          } catch (e) {
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text('Seeding failed: $e')),
+                              );
+                            }
+                          }
+                        },
+                        icon: const Icon(Icons.dataset_outlined, size: 18),
+                        label: const Text('Seed Test Data (Debug)'),
+                      ),
                   ],
                 ),
               ),

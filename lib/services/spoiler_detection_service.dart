@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -8,14 +9,14 @@ class SpoilerDetectionService {
   Map _vocab = const {};
   int _maxLen = 128;
   bool _isLoaded = false;
+  bool _initFailed = false;
 
-  // Optional fallback Flask + Ngrok URL (leave empty to use local TFLite only)
   final String? fallbackApiUrl;
 
   SpoilerDetectionService({this.fallbackApiUrl});
 
   Future initialize() async {
-    if (_isLoaded) return;
+    if (_isLoaded || _initFailed) return;
     try {
       final rawVocabJson = await rootBundle.loadString('assets/ml/vocab.json');
       final decoded = jsonDecode(rawVocabJson) as Map;
@@ -30,6 +31,7 @@ class SpoilerDetectionService {
       );
       _isLoaded = true;
     } catch (_) {
+      _initFailed = true;
       _isLoaded = false;
     }
   }
@@ -41,7 +43,7 @@ class SpoilerDetectionService {
     for (final m in matches) {
       if (i >= _maxLen) break;
       final token = m.group(0) ?? '';
-      final tokenId = (_vocab[token] as int?) ?? 1; // 1 = OOV
+      final tokenId = (_vocab[token] as int?) ?? 1;
       ids[i] = tokenId;
       i++;
     }
@@ -52,7 +54,10 @@ class SpoilerDetectionService {
     final cleaned = text.trim();
     if (cleaned.isEmpty) return 0.0;
 
-    if (!_isLoaded) {
+    // Allow the UI loading spinner to paint before running model setup/inference
+    await Future.delayed(const Duration(milliseconds: 16));
+
+    if (!_isLoaded && !_initFailed) {
       await initialize();
     }
 
@@ -78,11 +83,13 @@ class SpoilerDetectionService {
               ? fallbackApiUrl!
               : '${fallbackApiUrl!}/predict',
         );
-        final res = await http.post(
-          uri,
-          headers: {'Content-Type': 'application/json'},
-          body: jsonEncode({'text': cleaned}),
-        );
+        final res = await http
+            .post(
+              uri,
+              headers: {'Content-Type': 'application/json'},
+              body: jsonEncode({'text': cleaned}),
+            )
+            .timeout(const Duration(seconds: 3));
         if (res.statusCode == 200) {
           final body = jsonDecode(res.body) as Map;
           return ((body['probability'] as num?) ?? 0.0)
@@ -90,7 +97,7 @@ class SpoilerDetectionService {
               .clamp(0.0, 1.0);
         }
       } catch (_) {
-        // Ignore network failure and return 0.0
+        // Ignore network/timeout failure and return 0.0
       }
     }
 
@@ -98,8 +105,13 @@ class SpoilerDetectionService {
   }
 
   Future<bool> isSpoiler(String text, {double threshold = 0.55}) async {
-    final prob = await predictSpoilerProbability(text);
-    return prob >= threshold;
+    try {
+      final prob = await predictSpoilerProbability(text)
+          .timeout(const Duration(seconds: 4), onTimeout: () => 0.0);
+      return prob >= threshold;
+    } catch (_) {
+      return false;
+    }
   }
 
   void dispose() {

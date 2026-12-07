@@ -73,6 +73,7 @@ class BookClubDetailScreen extends StatelessWidget {
             final resolvedBookTitle = (dbClub?.bookTitle.isNotEmpty ?? false)
                 ? dbClub!.bookTitle
                 : bookTitle;
+            final isClubEnded = dbClub?.isEnded ?? false;
 
             return StreamBuilder(
               stream: authService.streamBooks(),
@@ -85,8 +86,8 @@ class BookClubDetailScreen extends StatelessWidget {
                     ? matchedBooks.first as BookModel
                     : null;
 
-                final resolvedCoverUrl = (dbClub?.coverUrl != null &&
-                        dbClub!.coverUrl!.isNotEmpty)
+                final resolvedCoverUrl =
+                    (dbClub?.coverUrl != null && dbClub!.coverUrl!.isNotEmpty)
                     ? dbClub.coverUrl
                     : (dbBook?.coverUrl ?? bookCoverUrl);
 
@@ -114,12 +115,15 @@ class BookClubDetailScreen extends StatelessWidget {
                             : null;
 
                         final Widget? postWidget;
+
                         if (newestPost != null) {
                           postWidget = DiscussionPostCard(
                             postId: newestPost.id,
                             authorName: newestPost.authorName,
                             authorAvatarUrl: newestPost.authorAvatarUrl,
-                            formattedDate: _formatPostDate(newestPost.createdAt),
+                            formattedDate: _formatPostDate(
+                              newestPost.createdAt,
+                            ),
                             bodyText: newestPost.bodyText,
                             containsSpoiler: newestPost.containsSpoiler,
                             hideSpoilerByDefault: effectiveHideSpoilers,
@@ -133,8 +137,19 @@ class BookClubDetailScreen extends StatelessWidget {
                               );
                             },
                             onReactComment: (_, _) {},
-                            onReply: (_) =>
-                                onStartReply(newestPost.authorName),
+                            onReply: (replyToAuthor) {
+                              if (isClubEnded) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text(
+                                      'This book club has ended. New replies are locked.',
+                                    ),
+                                  ),
+                                );
+                                return;
+                              }
+                              onStartReply(replyToAuthor);
+                            },
                           );
                         } else {
                           postWidget = latestPost;
@@ -190,6 +205,31 @@ class BookClubDetailScreen extends StatelessWidget {
                                           ),
                                         ),
                                         const SizedBox(height: 14),
+                                        if (isClubEnded) ...[
+                                          Container(
+                                            width: double.infinity,
+                                            margin: const EdgeInsets.only(
+                                              bottom: 12,
+                                            ),
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 14,
+                                              vertical: 10,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: colors.surfaceCard,
+                                              borderRadius:
+                                                  BorderRadius.circular(10),
+                                            ),
+                                            child: Text(
+                                              'This book club has ended. Discussions are read-only.',
+                                              textAlign: TextAlign.center,
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                color: colors.textMuted,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
                                         if (postWidget != null)
                                           postWidget
                                         else

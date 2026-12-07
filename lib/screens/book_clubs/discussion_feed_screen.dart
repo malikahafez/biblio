@@ -44,11 +44,20 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
 
   void _showNewHostPostDialog({
     required bool effectiveIsHost,
+    required bool isClubEnded,
     required AuthFirestoreService authService,
     required String uid,
     required String authorName,
     String? authorAvatarUrl,
   }) {
+    if (isClubEnded) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('This book club has ended. New posts are locked.'),
+        ),
+      );
+      return;
+    }
     if (!effectiveIsHost) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -117,12 +126,23 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
   }
 
   void _showCommentSheet({
+    required bool isClubEnded,
     required String postId,
     String? replyToAuthor,
     required AuthFirestoreService authService,
     required String uid,
     required String authorName,
   }) {
+    if (isClubEnded) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'This book club has ended. New comments and replies are locked.',
+          ),
+        ),
+      );
+      return;
+    }
     final controller = TextEditingController();
     showModalBottomSheet(
       context: context,
@@ -214,6 +234,7 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
             final effectiveIsHost = dbClub != null
                 ? (dbClub.hostId == uid)
                 : widget.isHost;
+            final isClubEnded = dbClub?.isEnded ?? false;
 
             return StreamBuilder(
               stream: authService.streamClubPosts(
@@ -234,7 +255,7 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
                       children: [
                         PageTopBar(
                           showBackButton: true,
-                          trailingAction: effectiveIsHost
+                          trailingAction: (effectiveIsHost && !isClubEnded)
                               ? IconButton(
                                   icon: Icon(
                                     Icons.add,
@@ -243,6 +264,7 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
                                   ),
                                   onPressed: () => _showNewHostPostDialog(
                                     effectiveIsHost: effectiveIsHost,
+                                    isClubEnded: isClubEnded,
                                     authService: authService,
                                     uid: uid,
                                     authorName: currentUsername,
@@ -261,6 +283,27 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
                           ),
                         ),
                         const SizedBox(height: 16),
+                        if (isClubEnded)
+                          Container(
+                            width: double.infinity,
+                            margin: const EdgeInsets.fromLTRB(24, 0, 24, 12),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 10,
+                            ),
+                            decoration: BoxDecoration(
+                              color: colors.surfaceCard,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Text(
+                              'This book club has ended. Discussions are read-only.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: colors.textMuted,
+                              ),
+                            ),
+                          ),
                         Expanded(
                           child: ListView.builder(
                             padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -380,6 +423,7 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
                                           authService: authService,
                                           uid: uid,
                                           authorName: currentUsername,
+                                          isClubEnded: isClubEnded,
                                         ),
                                   );
                                 },

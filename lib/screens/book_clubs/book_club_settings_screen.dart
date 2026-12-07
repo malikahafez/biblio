@@ -27,7 +27,8 @@ class BookClubSettingsScreen extends StatefulWidget {
   final ValueChanged<DateTime?>? onDeadlineChanged;
   final ValueChanged<bool>? onMuteChanged;
   final VoidCallback? onLeaveClub;
-
+  final VoidCallback? onEndClub;
+  final VoidCallback? onDeleteClub;
   const BookClubSettingsScreen({
     super.key,
     required this.clubId,
@@ -49,6 +50,8 @@ class BookClubSettingsScreen extends StatefulWidget {
     this.onDeadlineChanged,
     this.onMuteChanged,
     this.onLeaveClub,
+    this.onEndClub,
+    this.onDeleteClub,
   });
 
   @override
@@ -58,8 +61,70 @@ class BookClubSettingsScreen extends StatefulWidget {
 class _BookClubSettingsScreenState extends State<BookClubSettingsScreen> {
   void _copyInviteLink(String link) {
     Clipboard.setData(ClipboardData(text: link));
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Invite link copied: $link')),
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text('Invite link copied: $link')));
+  }
+
+  void _confirmEndClub(AuthFirestoreService authService) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('End Book Club?'),
+        content: const Text(
+          'Ending this book club marks it as completed and closes new discussion posts, while keeping past discussions readable.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              Navigator.pop(ctx);
+              await authService.endBookClub(widget.clubId);
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Book club marked as ended.')),
+                );
+              }
+              widget.onEndClub?.call();
+            },
+            child: const Text('End Club'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _confirmDeleteClub(AuthFirestoreService authService) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete Book Club?'),
+        content: const Text(
+          'This permanently deletes the book club and all of its discussion posts and comments. This action cannot be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () async {
+              Navigator.pop(ctx);
+              await authService.deleteBookClub(widget.clubId);
+              widget.onDeleteClub?.call();
+              if (mounted) {
+                Navigator.of(context).popUntil((route) => route.isFirst);
+              }
+            },
+            child: const Text(
+              'Delete Club',
+              style: TextStyle(color: Colors.redAccent),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -74,10 +139,7 @@ class _BookClubSettingsScreenState extends State<BookClubSettingsScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(title),
-        content: TextField(
-          controller: controller,
-          keyboardType: keyboardType,
-        ),
+        content: TextField(controller: controller, keyboardType: keyboardType),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
@@ -205,8 +267,9 @@ class _BookClubSettingsScreenState extends State<BookClubSettingsScreen> {
             ? dbClub.maxParticipants
             : widget.maxParticipants;
         final deadline = dbClub != null ? dbClub.deadline : widget.deadline;
-        final effectiveIsHost =
-            dbClub != null ? (dbClub.hostId == uid) : widget.isHost;
+        final effectiveIsHost = dbClub != null
+            ? (dbClub.hostId == uid)
+            : widget.isHost;
         final effectiveInviteLink = widget.inviteLink.isNotEmpty
             ? widget.inviteLink
             : 'https://biblio.app/clubs/${widget.clubId}';
@@ -281,8 +344,10 @@ class _BookClubSettingsScreenState extends State<BookClubSettingsScreen> {
                                             color: colors.textMuted,
                                           ),
                                         ),
-                                        trailing:
-                                            const Icon(Icons.copy, size: 18),
+                                        trailing: const Icon(
+                                          Icons.copy,
+                                          size: 18,
+                                        ),
                                         onTap: () => _copyInviteLink(
                                           effectiveInviteLink,
                                         ),
@@ -330,9 +395,9 @@ class _BookClubSettingsScreenState extends State<BookClubSettingsScreen> {
                                           onChanged: (v) async {
                                             await authService
                                                 .updateBookClubSettings(
-                                              clubId: widget.clubId,
-                                              isPrivate: v,
-                                            );
+                                                  clubId: widget.clubId,
+                                                  isPrivate: v,
+                                                );
                                             widget.onPrivacyChanged?.call(v);
                                           },
                                         ),
@@ -361,9 +426,9 @@ class _BookClubSettingsScreenState extends State<BookClubSettingsScreen> {
                                               if (val.isNotEmpty) {
                                                 await authService
                                                     .updateBookClubSettings(
-                                                  clubId: widget.clubId,
-                                                  name: val,
-                                                );
+                                                      clubId: widget.clubId,
+                                                      name: val,
+                                                    );
                                                 widget.onRenameClub?.call(val);
                                               }
                                             },
@@ -385,8 +450,9 @@ class _BookClubSettingsScreenState extends State<BookClubSettingsScreen> {
                                               color: colors.textMuted,
                                             ),
                                           ),
-                                          trailing:
-                                              const Icon(Icons.chevron_right),
+                                          trailing: const Icon(
+                                            Icons.chevron_right,
+                                          ),
                                           onTap: () => _showBookPickerDialog(
                                             authService,
                                             currentBookId,
@@ -413,16 +479,16 @@ class _BookClubSettingsScreenState extends State<BookClubSettingsScreen> {
                                             title: 'Max Participants',
                                             initialValue:
                                                 maxParticipants?.toString() ??
-                                                    '',
+                                                '',
                                             keyboardType: TextInputType.number,
                                             onSaved: (val) async {
                                               final parsed = int.tryParse(val);
                                               await authService
                                                   .updateBookClubSettings(
-                                                clubId: widget.clubId,
-                                                updateMaxParticipants: true,
-                                                maxParticipants: parsed,
-                                              );
+                                                    clubId: widget.clubId,
+                                                    updateMaxParticipants: true,
+                                                    maxParticipants: parsed,
+                                                  );
                                               widget.onMaxParticipantsChanged
                                                   ?.call(parsed);
                                             },
@@ -444,8 +510,9 @@ class _BookClubSettingsScreenState extends State<BookClubSettingsScreen> {
                                               color: colors.textMuted,
                                             ),
                                           ),
-                                          trailing:
-                                              const Icon(Icons.chevron_right),
+                                          trailing: const Icon(
+                                            Icons.chevron_right,
+                                          ),
                                           onTap: () => _showMembersSheet(
                                             resolvedMemberNames,
                                           ),
@@ -470,14 +537,15 @@ class _BookClubSettingsScreenState extends State<BookClubSettingsScreen> {
                                             title: 'Club Genre',
                                             initialValue: genre ?? '',
                                             onSaved: (val) async {
-                                              final next =
-                                                  val.isEmpty ? null : val;
+                                              final next = val.isEmpty
+                                                  ? null
+                                                  : val;
                                               await authService
                                                   .updateBookClubSettings(
-                                                clubId: widget.clubId,
-                                                updateGenre: true,
-                                                genre: next,
-                                              );
+                                                    clubId: widget.clubId,
+                                                    updateGenre: true,
+                                                    genre: next,
+                                                  );
                                               widget.onGenreChanged?.call(next);
                                             },
                                           ),
@@ -504,7 +572,8 @@ class _BookClubSettingsScreenState extends State<BookClubSettingsScreen> {
                                             final now = DateTime.now();
                                             final picked = await showDatePicker(
                                               context: context,
-                                              initialDate: deadline ??
+                                              initialDate:
+                                                  deadline ??
                                                   now.add(
                                                     const Duration(days: 14),
                                                   ),
@@ -516,12 +585,13 @@ class _BookClubSettingsScreenState extends State<BookClubSettingsScreen> {
                                             if (picked != null) {
                                               await authService
                                                   .updateBookClubSettings(
-                                                clubId: widget.clubId,
-                                                updateDeadline: true,
-                                                deadline: picked,
+                                                    clubId: widget.clubId,
+                                                    updateDeadline: true,
+                                                    deadline: picked,
+                                                  );
+                                              widget.onDeadlineChanged?.call(
+                                                picked,
                                               );
-                                              widget.onDeadlineChanged
-                                                  ?.call(picked);
                                             }
                                           },
                                         ),
@@ -557,6 +627,31 @@ class _BookClubSettingsScreenState extends State<BookClubSettingsScreen> {
                             ),
                           ),
                         ),
+                        if (effectiveIsHost) ...[
+                          const SizedBox(height: 24),
+                          if (dbClub?.isEnded != true)
+                            SizedBox(
+                              width: double.infinity,
+                              height: 44,
+                              child: OutlinedButton(
+                                onPressed: () => _confirmEndClub(authService),
+                                child: const Text('End Book Club'),
+                              ),
+                            ),
+                          const SizedBox(height: 12),
+                          SizedBox(
+                            width: double.infinity,
+                            height: 44,
+                            child: ElevatedButton(
+                              onPressed: () => _confirmDeleteClub(authService),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: Colors.red.shade700,
+                                foregroundColor: Colors.white,
+                              ),
+                              child: const Text('Delete Book Club'),
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),

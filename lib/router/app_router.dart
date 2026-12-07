@@ -31,6 +31,7 @@ import '../services/serial_importer_and_delivery_service.dart';
 import '../widgets/monthly_issues_chart.dart';
 import '../utils/share_links.dart';
 import '../screens/library/shared_tbr_screen.dart';
+
 import 'package:firebase_auth/firebase_auth.dart';
 
 class GoRouterRefreshStream extends ChangeNotifier {
@@ -87,22 +88,14 @@ class AppRouter {
     },
     navigatorKey: rootNavigatorKey,
     initialLocation: '/home',
-    errorBuilder: (context, state) => Scaffold(
-      appBar: AppBar(title: const Text('Biblio')),
-      body: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text('No route found for: ${state.uri}'),
-            const SizedBox(height: 12),
-            ElevatedButton(
-              onPressed: () => context.go('/home'),
-              child: const Text('Go to Home'),
-            ),
-          ],
-        ),
-      ),
-    ),
+    errorBuilder: (context, state) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (context.mounted) {
+          context.go('/home');
+        }
+      });
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    },
     routes: [
       GoRoute(
         path: '/login',

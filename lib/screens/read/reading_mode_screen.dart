@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:go_router/go_router.dart';
@@ -61,6 +62,9 @@ class _ReadingModeScreenState extends State<ReadingModeScreen> {
   late int _activeIssueNumber = widget.currentIssue;
   int? _lastSyncedIssue;
 
+  TextSelection _currentSelection = const TextSelection.collapsed(offset: -1);
+  final List<TapGestureRecognizer> _spanRecognizers = [];
+
   bool _streamsInitialized = false;
   late final AuthFirestoreService _authService;
   late final String _uid;
@@ -74,6 +78,10 @@ class _ReadingModeScreenState extends State<ReadingModeScreen> {
   String? _trackedContentBookId;
   int? _trackedContentIssue;
   Stream? _issueContentStream;
+
+  String? _trackedHighlightsBookId;
+  int? _trackedHighlightsIssue;
+  Stream<List>? _highlightsStream;
 
   @override
   void initState() {
@@ -101,11 +109,16 @@ class _ReadingModeScreenState extends State<ReadingModeScreen> {
       _activeIssueNumber = widget.currentIssue;
       _scrollProgress = 0.0;
       _showChrome = true;
+      _currentSelection = const TextSelection.collapsed(offset: -1);
     }
   }
 
   @override
   void dispose() {
+    for (final recognizer in _spanRecognizers) {
+      recognizer.dispose();
+    }
+    _spanRecognizers.clear();
     _scrollController.removeListener(_updateScrollProgress);
     _scrollController.dispose();
     super.dispose();
@@ -139,6 +152,27 @@ class _ReadingModeScreenState extends State<ReadingModeScreen> {
     return _issueContentStream!;
   }
 
+  Stream<List> _getHighlightsStream(
+    String? resolvedBookId,
+    int issueNumber,
+  ) {
+    if (_uid.isEmpty || resolvedBookId == null || resolvedBookId.isEmpty) {
+      return Stream.value(const []);
+    }
+    if (_trackedHighlightsBookId != resolvedBookId ||
+        _trackedHighlightsIssue != issueNumber ||
+        _highlightsStream == null) {
+      _trackedHighlightsBookId = resolvedBookId;
+      _trackedHighlightsIssue = issueNumber;
+      _highlightsStream = _authService.streamIssueHighlights(
+        uid: _uid,
+        bookId: resolvedBookId,
+        issueNumber: issueNumber,
+      );
+    }
+    return _highlightsStream!;
+  }
+
   void _handleExitReader(String? resolvedBookId) {
     if (context.canPop()) {
       context.pop();
@@ -160,10 +194,8 @@ class _ReadingModeScreenState extends State<ReadingModeScreen> {
 
     bool nextShowChrome = _showChrome;
     if (offset <= 12 || (maxExtent > 0 && offset >= maxExtent - 24)) {
-      // Show controls at the very top or end of the issue
       nextShowChrome = true;
     } else if (direction == ScrollDirection.reverse && offset > 32) {
-      // Hide controls while scrolling down through text
       nextShowChrome = false;
     }
 
@@ -205,8 +237,391 @@ class _ReadingModeScreenState extends State<ReadingModeScreen> {
     });
   }
 
+  bool get _hasActiveSelection =>
+      _currentSelection.isValid &&
+      !_currentSelection.isCollapsed &&
+      _currentSelection.start >= 0 &&
+      _currentSelection.end > _currentSelection.start;
+
+  Future<void> _highlightSelection({
+    required String? resolvedBookId,
+    required String fullText,
+    TextSelection? explicitSelection,
+  }) async {
+    final sel = explicitSelection ?? _currentSelection;
+    if (!sel.isValid || sel.isCollapsed) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Select text in the issue first to highlight it.'),
+        ),
+      );
+      return;
+    }
+    if (_uid.isEmpty || resolvedBookId == null || resolvedBookId.isEmpty) {
+      return;
+    }
+
+    final start = sel.start.clamp(0, fullText.length);
+    final end = sel.end.clamp(0, fullText.length);
+    if (end <= start) return;
+
+    final selectedText = fullText.substring(start, end).trim();
+    if (selectedText.isEmpty) return;
+
+    await _authService.saveIssueHighlight(
+      uid: _uid,
+      bookId: resolvedBookId,
+      issueNumber: _activeIssueNumber,
+      startOffset: start,
+      endOffset: end,
+      selectedText: selectedText,
+    );
+
+    if (mounted) {
+      setState(() {
+        _currentSelection = const TextSelection.collapsed(offset: -1);
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Passage highlighted.')),
+      );
+    }
+  }
+
+  Future<void> _showAddNoteDialog({
+    required String? resolvedBookId,
+    required String fullText,
+    TextSelection? explicitSelection,
+    String? existingNote,
+  }) async {
+    final sel = explicitSelection ?? _currentSelection;
+    if (!sel.isValid || sel.isCollapsed) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Highlight the text you want to make a note for first.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    final start = sel.start.clamp(0, fullText.length);
+    final end = sel.end.clamp(0, fullText.length);
+    if (end <= start) return;
+
+    final selectedText = fullText.substring(start, end).trim();
+    if (selectedText.isEmpty) return;
+
+    final noteController = TextEditingController(text: existingNote ?? '');
+    bool isSaving = false;
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (dialogCtx, setDialogState) => AlertDialog(
+          title: Text('Note — Issue $_activeIssueNumber'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: Colors.amber.withValues(alpha: 0.18),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border(
+                      left: BorderSide(
+                        color: Colors.amber.shade700,
+                        width: 3,
+                      ),
+                    ),
+                  ),
+                  child: Text(
+                    '"$selectedText"',
+                    maxLines: 4,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontStyle: FontStyle.italic,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: noteController,
+                  maxLines: 3,
+                  enabled: !isSaving,
+                  decoration: const InputDecoration(
+                    hintText: 'Write your note for this highlighted passage...',
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: isSaving
+                  ? null
+                  : () {
+                      FocusScope.of(dialogCtx).unfocus();
+                      Navigator.pop(dialogCtx);
+                    },
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: isSaving
+                  ? null
+                  : () async {
+                      final noteText = noteController.text.trim();
+                      if (noteText.isEmpty) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Please enter a note before saving.'),
+                          ),
+                        );
+                        return;
+                      }
+                      if (_uid.isEmpty ||
+                          resolvedBookId == null ||
+                          resolvedBookId.isEmpty) {
+                        return;
+                      }
+
+                      setDialogState(() => isSaving = true);
+                      try {
+                        await _authService.saveIssueHighlight(
+                          uid: _uid,
+                          bookId: resolvedBookId,
+                          issueNumber: _activeIssueNumber,
+                          startOffset: start,
+                          endOffset: end,
+                          selectedText: selectedText,
+                          noteText: noteText,
+                        );
+                        if (mounted) {
+                          setState(() {
+                            _currentSelection =
+                                const TextSelection.collapsed(offset: -1);
+                          });
+                        }
+                        if (dialogCtx.mounted) {
+                          FocusScope.of(dialogCtx).unfocus();
+                          Navigator.pop(dialogCtx);
+                        }
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Highlight and note saved.'),
+                            ),
+                          );
+                        }
+                      } catch (e) {
+                        if (dialogCtx.mounted) {
+                          setDialogState(() => isSaving = false);
+                        }
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('Failed to save note: $e')),
+                          );
+                        }
+                      }
+                    },
+              child: isSaving
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    Future.delayed(const Duration(milliseconds: 300), noteController.dispose);
+  }
+
+  void _openHighlightInspector({
+    required String? resolvedBookId,
+    required String fullText,
+    required Map<String, dynamic> highlight,
+  }) {
+    final highlightId = (highlight['id'] as String?) ?? '';
+    final selectedText = (highlight['selectedText'] as String?) ?? '';
+    final noteText = (highlight['noteText'] as String?) ?? '';
+    final startOffset = (highlight['startOffset'] as num?)?.toInt() ?? 0;
+    final endOffset = (highlight['endOffset'] as num?)?.toInt() ?? 0;
+
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (sheetCtx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    noteText.isNotEmpty ? 'Highlighted Note' : 'Highlight',
+                    style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.delete_outline, color: Colors.red),
+                    tooltip: 'Remove highlight',
+                    onPressed: () async {
+                      Navigator.pop(sheetCtx);
+                      await _authService.deleteIssueHighlight(
+                        uid: _uid,
+                        highlightId: highlightId,
+                      );
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Highlight removed.')),
+                        );
+                      }
+                    },
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.amber.withValues(alpha: 0.2),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  '"$selectedText"',
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontStyle: FontStyle.italic,
+                  ),
+                ),
+              ),
+              if (noteText.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                const Text(
+                  'Note',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 4),
+                Text(noteText, style: const TextStyle(fontSize: 14.5)),
+              ],
+              const SizedBox(height: 16),
+              Align(
+                alignment: Alignment.centerRight,
+                child: ElevatedButton.icon(
+                  onPressed: () {
+                    Navigator.pop(sheetCtx);
+                    _showAddNoteDialog(
+                      resolvedBookId: resolvedBookId,
+                      fullText: fullText,
+                      explicitSelection: TextSelection(
+                        baseOffset: startOffset,
+                        extentOffset: endOffset,
+                      ),
+                      existingNote: noteText,
+                    );
+                  },
+                  icon: const Icon(Icons.edit_note),
+                  label: Text(noteText.isNotEmpty ? 'Edit Note' : 'Add Note'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  TextSpan _buildHighlightedTextSpan({
+    required String content,
+    required TextStyle baseStyle,
+    required bool isDarkTheme,
+    required List highlights,
+    required String? resolvedBookId,
+  }) {
+    for (final r in _spanRecognizers) {
+      r.dispose();
+    }
+    _spanRecognizers.clear();
+
+    if (highlights.isEmpty) {
+      return TextSpan(text: content, style: baseStyle);
+    }
+
+    final children = <InlineSpan>[];
+    int cursor = 0;
+
+    for (final h in highlights) {
+      final rawStart = (h['startOffset'] as num?)?.toInt() ?? 0;
+      final rawEnd = (h['endOffset'] as num?)?.toInt() ?? 0;
+      final start = rawStart.clamp(cursor, content.length);
+      final end = rawEnd.clamp(start, content.length);
+      if (end <= start) continue;
+
+      if (start > cursor) {
+        children.add(
+          TextSpan(
+            text: content.substring(cursor, start),
+            style: baseStyle,
+          ),
+        );
+      }
+
+      final hasNote = ((h['noteText'] as String?) ?? '').trim().isNotEmpty;
+      final recognizer = TapGestureRecognizer()
+        ..onTap = () => _openHighlightInspector(
+              resolvedBookId: resolvedBookId,
+              fullText: content,
+              highlight: h,
+            );
+      _spanRecognizers.add(recognizer);
+
+      children.add(
+        TextSpan(
+          text: content.substring(start, end),
+          recognizer: recognizer,
+          style: baseStyle.copyWith(
+            backgroundColor: isDarkTheme
+                ? Colors.amber.withValues(alpha: 0.28)
+                : Colors.amber.withValues(alpha: 0.38),
+            decoration: hasNote ? TextDecoration.underline : null,
+            decorationStyle: hasNote ? TextDecorationStyle.dotted : null,
+            decorationColor: Colors.amber.shade800,
+          ),
+        ),
+      );
+
+      cursor = end;
+    }
+
+    if (cursor < content.length) {
+      children.add(
+        TextSpan(
+          text: content.substring(cursor),
+          style: baseStyle,
+        ),
+      );
+    }
+
+    return TextSpan(children: children, style: baseStyle);
+  }
+
   void _openReaderSettingsSheet({
     required String? resolvedBookId,
+    required String fullText,
     required bool effectivePremium,
     required String currentTheme,
     required String currentFontFamily,
@@ -340,12 +755,10 @@ class _ReadingModeScreenState extends State<ReadingModeScreen> {
                         children: [
                           OutlinedButton.icon(
                             onPressed: () {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text(
-                                    'Select text in the issue to highlight.',
-                                  ),
-                                ),
+                              Navigator.pop(ctx);
+                              _highlightSelection(
+                                resolvedBookId: resolvedBookId,
+                                fullText: fullText,
                               );
                             },
                             icon: const Icon(Icons.highlight_alt),
@@ -353,14 +766,29 @@ class _ReadingModeScreenState extends State<ReadingModeScreen> {
                           ),
                           const SizedBox(width: 10),
                           OutlinedButton.icon(
-                            onPressed: () => _showAddNoteDialog(
-                              resolvedBookId: resolvedBookId,
-                            ),
+                            onPressed: () {
+                              Navigator.pop(ctx);
+                              _showAddNoteDialog(
+                                resolvedBookId: resolvedBookId,
+                                fullText: fullText,
+                              );
+                            },
                             icon: const Icon(Icons.note_add_outlined),
                             label: const Text('Add Note'),
                           ),
                         ],
                       ),
+                      if (!_hasActiveSelection)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Text(
+                            'Tip: Select text in the issue first to highlight or attach a note.',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: Theme.of(context).colorScheme.outline,
+                            ),
+                          ),
+                        ),
                     ],
                   ],
                 ),
@@ -372,55 +800,12 @@ class _ReadingModeScreenState extends State<ReadingModeScreen> {
     );
   }
 
-  Future<void> _showAddNoteDialog({
-    required String? resolvedBookId,
-  }) async {
-    final noteController = TextEditingController();
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Note — Issue $_activeIssueNumber'),
-        content: TextField(
-          controller: noteController,
-          maxLines: 3,
-          decoration: const InputDecoration(hintText: 'Write your note...'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () async {
-              final text = noteController.text.trim();
-              if (text.isNotEmpty &&
-                  _uid.isNotEmpty &&
-                  resolvedBookId != null &&
-                  resolvedBookId.isNotEmpty) {
-                await _authService.addIssueNote(
-                  uid: _uid,
-                  bookId: resolvedBookId,
-                  issueNumber: _activeIssueNumber,
-                  text: text,
-                );
-              }
-              if (ctx.mounted) {
-                Navigator.pop(ctx);
-              }
-            },
-            child: const Text('Save'),
-          ),
-        ],
-      ),
-    );
-    Future.delayed(const Duration(milliseconds: 300), noteController.dispose);
-  }
-
   void _goToIssue(int targetIssue) {
     setState(() {
       _activeIssueNumber = targetIssue;
       _scrollProgress = 0.0;
       _showChrome = true;
+      _currentSelection = const TextSelection.collapsed(offset: -1);
     });
     if (_scrollController.hasClients) {
       _scrollController.jumpTo(0);
@@ -544,247 +929,348 @@ class _ReadingModeScreenState extends State<ReadingModeScreen> {
                                     ? widget.issueContent
                                     : 'Loading issue content...');
 
-                        final Color bgColor = switch (readerTheme) {
-                          'sepia' => const Color(0xFFF6EFE0),
-                          'dark' => const Color(0xFF121417),
-                          _ => colorScheme.surface,
-                        };
+                        return StreamBuilder<List>(
+                          stream: _getHighlightsStream(
+                            resolvedBookId,
+                            _activeIssueNumber,
+                          ),
+                          builder: (context, highlightsSnap) {
+                            final highlights =
+                                highlightsSnap.data ?? const [];
 
-                        final Color textColor = switch (readerTheme) {
-                          'sepia' => const Color(0xFF3B2F20),
-                          'dark' => const Color(0xFFE4E7EB),
-                          _ => colorScheme.onSurface,
-                        };
+                            final Color bgColor = switch (readerTheme) {
+                              'sepia' => const Color(0xFFF6EFE0),
+                              'dark' => const Color(0xFF121417),
+                              _ => colorScheme.surface,
+                            };
 
-                        final String? resolvedFontFamily = switch (fontFamily) {
-                          'Serif' => 'serif',
-                          'Monospace' => 'monospace',
-                          'CustomFont' => 'CustomFont',
-                          _ => null,
-                        };
+                            final Color textColor = switch (readerTheme) {
+                              'sepia' => const Color(0xFF3B2F20),
+                              'dark' => const Color(0xFFE4E7EB),
+                              _ => colorScheme.onSurface,
+                            };
 
-                        final canGoPrev = _activeIssueNumber > 1;
+                            final String? resolvedFontFamily =
+                                switch (fontFamily) {
+                              'Serif' => 'serif',
+                              'Monospace' => 'monospace',
+                              'CustomFont' => 'CustomFont',
+                              _ => null,
+                            };
 
-                        return PopScope(
-                          canPop: false,
-                          onPopInvokedWithResult: (didPop, _) {
-                            if (didPop) return;
-                            _handleExitReader(resolvedBookId);
-                          },
-                          child: Scaffold(
-                            backgroundColor: bgColor,
-                            body: SafeArea(
-                              child: Column(
-                                children: [
-                                  AnimatedSize(
-                                    duration: const Duration(milliseconds: 220),
-                                    curve: Curves.easeInOut,
-                                    child: _showChrome
-                                        ? Container(
-                                            height: 58,
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 10,
-                                            ),
-                                            color: colors.topBarBackground,
-                                            child: Row(
-                                              mainAxisAlignment:
-                                                  MainAxisAlignment
-                                                      .spaceBetween,
-                                              children: [
-                                                IconButton(
-                                                  icon: Icon(
-                                                    Icons.arrow_back_ios_new,
-                                                    size: 20,
-                                                    color:
-                                                        colorScheme.onSurface,
-                                                  ),
-                                                  onPressed: () =>
-                                                      _handleExitReader(
-                                                    resolvedBookId,
-                                                  ),
+                            final baseTextStyle = TextStyle(
+                              fontFamily: resolvedFontFamily,
+                              fontSize: fontSize,
+                              height: lineHeight,
+                              color: textColor,
+                            );
+
+                            final canGoPrev = _activeIssueNumber > 1;
+
+                            return PopScope(
+                              canPop: false,
+                              onPopInvokedWithResult: (didPop, _) {
+                                if (didPop) return;
+                                _handleExitReader(resolvedBookId);
+                              },
+                              child: Scaffold(
+                                backgroundColor: bgColor,
+                                body: SafeArea(
+                                  child: Column(
+                                    children: [
+                                      AnimatedSize(
+                                        duration:
+                                            const Duration(milliseconds: 220),
+                                        curve: Curves.easeInOut,
+                                        child: _showChrome
+                                            ? Container(
+                                                height: 58,
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 10,
                                                 ),
-                                                Expanded(
-                                                  child: Column(
-                                                    mainAxisAlignment:
-                                                        MainAxisAlignment
-                                                            .center,
-                                                    children: [
-                                                      Text(
-                                                        resolvedBookTitle,
-                                                        maxLines: 1,
-                                                        overflow: TextOverflow
-                                                            .ellipsis,
-                                                        style: TextStyle(
-                                                          fontSize: 13,
-                                                          fontWeight:
-                                                              FontWeight.w500,
-                                                          color: colorScheme
-                                                              .onSurface,
-                                                        ),
+                                                color: colors.topBarBackground,
+                                                child: Row(
+                                                  mainAxisAlignment:
+                                                      MainAxisAlignment
+                                                          .spaceBetween,
+                                                  children: [
+                                                    IconButton(
+                                                      icon: Icon(
+                                                        Icons
+                                                            .arrow_back_ios_new,
+                                                        size: 20,
+                                                        color: colorScheme
+                                                            .onSurface,
                                                       ),
-                                                      Text(
-                                                        'issue $_activeIssueNumber/$resolvedTotalIssues',
-                                                        style: TextStyle(
-                                                          fontSize: 12,
-                                                          color:
-                                                              colors.textMuted,
-                                                        ),
-                                                      ),
-                                                    ],
-                                                  ),
-                                                ),
-                                                IconButton(
-                                                  icon: Icon(
-                                                    Icons.settings_outlined,
-                                                    size: 24,
-                                                    color:
-                                                        colorScheme.onSurface,
-                                                  ),
-                                                  onPressed: () =>
-                                                      _openReaderSettingsSheet(
-                                                    resolvedBookId:
+                                                      onPressed: () =>
+                                                          _handleExitReader(
                                                         resolvedBookId,
-                                                    effectivePremium:
-                                                        effectivePremium,
-                                                    currentTheme: readerTheme,
-                                                    currentFontFamily:
-                                                        fontFamily,
-                                                    currentFontSize: fontSize,
-                                                    currentLineHeight:
-                                                        lineHeight,
-                                                    currentHorizontalMargin:
-                                                        horizontalMargin,
-                                                  ),
+                                                      ),
+                                                    ),
+                                                    Expanded(
+                                                      child: Column(
+                                                        mainAxisAlignment:
+                                                            MainAxisAlignment
+                                                                .center,
+                                                        children: [
+                                                          Text(
+                                                            resolvedBookTitle,
+                                                            maxLines: 1,
+                                                            overflow:
+                                                                TextOverflow
+                                                                    .ellipsis,
+                                                            style: TextStyle(
+                                                              fontSize: 13,
+                                                              fontWeight:
+                                                                  FontWeight
+                                                                      .w500,
+                                                              color: colorScheme
+                                                                  .onSurface,
+                                                            ),
+                                                          ),
+                                                          Text(
+                                                            'issue $_activeIssueNumber/$resolvedTotalIssues',
+                                                            style: TextStyle(
+                                                              fontSize: 12,
+                                                              color: colors
+                                                                  .textMuted,
+                                                            ),
+                                                          ),
+                                                        ],
+                                                      ),
+                                                    ),
+                                                    IconButton(
+                                                      icon: Icon(
+                                                        Icons.settings_outlined,
+                                                        size: 24,
+                                                        color: colorScheme
+                                                            .onSurface,
+                                                      ),
+                                                      onPressed: () =>
+                                                          _openReaderSettingsSheet(
+                                                        resolvedBookId:
+                                                            resolvedBookId,
+                                                        fullText:
+                                                            resolvedContent,
+                                                        effectivePremium:
+                                                            effectivePremium,
+                                                        currentTheme:
+                                                            readerTheme,
+                                                        currentFontFamily:
+                                                            fontFamily,
+                                                        currentFontSize:
+                                                            fontSize,
+                                                        currentLineHeight:
+                                                            lineHeight,
+                                                        currentHorizontalMargin:
+                                                            horizontalMargin,
+                                                      ),
+                                                    ),
+                                                  ],
                                                 ),
-                                              ],
-                                            ),
-                                          )
-                                        : const SizedBox.shrink(),
-                                  ),
-                                  Expanded(
-                                    child: GestureDetector(
-                                      behavior: HitTestBehavior.translucent,
-                                      onTap: () {
-                                        setState(
-                                          () => _showChrome = !_showChrome,
-                                        );
-                                      },
-                                      child: SingleChildScrollView(
-                                        controller: _scrollController,
-                                        padding: EdgeInsets.symmetric(
-                                          horizontal: horizontalMargin,
-                                          vertical: 24,
-                                        ),
-                                        child: SelectableText(
-                                          resolvedContent,
+                                              )
+                                            : const SizedBox.shrink(),
+                                      ),
+                                      Expanded(
+                                        child: GestureDetector(
+                                          behavior: HitTestBehavior.translucent,
                                           onTap: () {
-                                            setState(
-                                              () => _showChrome = !_showChrome,
-                                            );
+                                            if (!_hasActiveSelection) {
+                                              setState(
+                                                () =>
+                                                    _showChrome = !_showChrome,
+                                              );
+                                            }
                                           },
-                                          style: TextStyle(
-                                            fontFamily: resolvedFontFamily,
-                                            fontSize: fontSize,
-                                            height: lineHeight,
-                                            color: textColor,
+                                          child: SingleChildScrollView(
+                                            controller: _scrollController,
+                                            padding: EdgeInsets.symmetric(
+                                              horizontal: horizontalMargin,
+                                              vertical: 24,
+                                            ),
+                                            child: SelectableText.rich(
+                                              _buildHighlightedTextSpan(
+                                                content: resolvedContent,
+                                                baseStyle: baseTextStyle,
+                                                isDarkTheme:
+                                                    readerTheme == 'dark',
+                                                highlights: highlights,
+                                                resolvedBookId: resolvedBookId,
+                                              ),
+                                              onSelectionChanged:
+                                                  (selection, _) {
+                                                _currentSelection = selection;
+                                              },
+                                              contextMenuBuilder: (
+                                                menuContext,
+                                                editableTextState,
+                                              ) {
+                                                final buttonItems =
+                                                    List<ContextMenuButtonItem>.from(
+                                                  editableTextState
+                                                      .contextMenuButtonItems,
+                                                );
+
+                                                if (effectivePremium) {
+                                                  final capturedSel =
+                                                      _currentSelection;
+                                                  buttonItems.insertAll(0, [
+                                                    ContextMenuButtonItem(
+                                                      label: 'Highlight',
+                                                      onPressed: () {
+                                                        ContextMenuController
+                                                            .removeAny();
+                                                        _highlightSelection(
+                                                          resolvedBookId:
+                                                              resolvedBookId,
+                                                          fullText:
+                                                              resolvedContent,
+                                                          explicitSelection:
+                                                              capturedSel,
+                                                        );
+                                                      },
+                                                    ),
+                                                    ContextMenuButtonItem(
+                                                      label: 'Add Note',
+                                                      onPressed: () {
+                                                        ContextMenuController
+                                                            .removeAny();
+                                                        _showAddNoteDialog(
+                                                          resolvedBookId:
+                                                              resolvedBookId,
+                                                          fullText:
+                                                              resolvedContent,
+                                                          explicitSelection:
+                                                              capturedSel,
+                                                        );
+                                                      },
+                                                    ),
+                                                  ]);
+                                                }
+
+                                                return AdaptiveTextSelectionToolbar
+                                                    .buttonItems(
+                                                  anchors: editableTextState
+                                                      .contextMenuAnchors,
+                                                  buttonItems: buttonItems,
+                                                );
+                                              },
+                                              onTap: () {
+                                                if (!_hasActiveSelection) {
+                                                  setState(
+                                                    () => _showChrome =
+                                                        !_showChrome,
+                                                  );
+                                                }
+                                              },
+                                            ),
                                           ),
                                         ),
                                       ),
-                                    ),
-                                  ),
-                                  AnimatedSize(
-                                    duration: const Duration(milliseconds: 220),
-                                    curve: Curves.easeInOut,
-                                    child: _showChrome
-                                        ? Padding(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 24,
-                                              vertical: 8,
-                                            ),
-                                            child: Row(
-                                              mainAxisAlignment:
-                                                  MainAxisAlignment
-                                                      .spaceBetween,
-                                              children: [
-                                                TextButton.icon(
-                                                  onPressed: canGoPrev
-                                                      ? () => _goToIssue(
-                                                            _activeIssueNumber -
-                                                                1,
-                                                          )
-                                                      : null,
-                                                  icon: const Icon(
-                                                    Icons.chevron_left,
-                                                    size: 18,
-                                                  ),
-                                                  label:
-                                                      const Text('prev issue'),
-                                                  style: TextButton.styleFrom(
-                                                    foregroundColor:
-                                                        colors.textMuted,
-                                                  ),
+                                      AnimatedSize(
+                                        duration:
+                                            const Duration(milliseconds: 220),
+                                        curve: Curves.easeInOut,
+                                        child: _showChrome
+                                            ? Padding(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 24,
+                                                  vertical: 8,
                                                 ),
-                                                TextButton.icon(
-                                                  onPressed:
-                                                      _activeIssueNumber <
-                                                              resolvedTotalIssues
-                                                          ? () =>
-                                                              _handleNextIssue(
-                                                                totalIssues:
-                                                                    resolvedTotalIssues,
-                                                                hasNextAvailable:
-                                                                    hasNextAvailable,
-                                                                effectivePremium:
-                                                                    effectivePremium,
+                                                child: Row(
+                                                  mainAxisAlignment:
+                                                      MainAxisAlignment
+                                                          .spaceBetween,
+                                                  children: [
+                                                    TextButton.icon(
+                                                      onPressed: canGoPrev
+                                                          ? () => _goToIssue(
+                                                                _activeIssueNumber -
+                                                                    1,
                                                               )
                                                           : null,
-                                                  icon: Icon(
-                                                    (!hasNextAvailable &&
-                                                            !effectivePremium &&
-                                                            _activeIssueNumber <
-                                                                resolvedTotalIssues)
-                                                        ? Icons.lock_outline
-                                                        : Icons.chevron_right,
-                                                    size: 18,
-                                                  ),
-                                                  iconAlignment:
-                                                      IconAlignment.end,
-                                                  label:
-                                                      const Text('next issue'),
-                                                  style: TextButton.styleFrom(
-                                                    foregroundColor:
-                                                        colors.textMuted,
-                                                  ),
+                                                      icon: const Icon(
+                                                        Icons.chevron_left,
+                                                        size: 18,
+                                                      ),
+                                                      label: const Text(
+                                                        'prev issue',
+                                                      ),
+                                                      style:
+                                                          TextButton.styleFrom(
+                                                        foregroundColor:
+                                                            colors.textMuted,
+                                                      ),
+                                                    ),
+                                                    TextButton.icon(
+                                                      onPressed:
+                                                          _activeIssueNumber <
+                                                                  resolvedTotalIssues
+                                                              ? () =>
+                                                                  _handleNextIssue(
+                                                                    totalIssues:
+                                                                        resolvedTotalIssues,
+                                                                    hasNextAvailable:
+                                                                        hasNextAvailable,
+                                                                    effectivePremium:
+                                                                        effectivePremium,
+                                                                  )
+                                                              : null,
+                                                      icon: Icon(
+                                                        (!hasNextAvailable &&
+                                                                !effectivePremium &&
+                                                                _activeIssueNumber <
+                                                                    resolvedTotalIssues)
+                                                            ? Icons.lock_outline
+                                                            : Icons
+                                                                .chevron_right,
+                                                        size: 18,
+                                                      ),
+                                                      iconAlignment:
+                                                          IconAlignment.end,
+                                                      label: const Text(
+                                                        'next issue',
+                                                      ),
+                                                      style:
+                                                          TextButton.styleFrom(
+                                                        foregroundColor:
+                                                            colors.textMuted,
+                                                      ),
+                                                    ),
+                                                  ],
                                                 ),
-                                              ],
+                                              )
+                                            : const SizedBox.shrink(),
+                                      ),
+                                      Padding(
+                                        padding: EdgeInsets.fromLTRB(
+                                          24,
+                                          _showChrome ? 0 : 8,
+                                          24,
+                                          14,
+                                        ),
+                                        child: ClipRRect(
+                                          borderRadius:
+                                              BorderRadius.circular(3),
+                                          child: LinearProgressIndicator(
+                                            value: _scrollProgress,
+                                            minHeight: 5,
+                                            backgroundColor: colorScheme
+                                                .surfaceContainerHighest,
+                                            valueColor: AlwaysStoppedAnimation(
+                                              colorScheme.onSurface,
                                             ),
-                                          )
-                                        : const SizedBox.shrink(),
-                                  ),
-                                  Padding(
-                                    padding: EdgeInsets.fromLTRB(
-                                      24,
-                                      _showChrome ? 0 : 8,
-                                      24,
-                                      14,
-                                    ),
-                                    child: ClipRRect(
-                                      borderRadius: BorderRadius.circular(3),
-                                      child: LinearProgressIndicator(
-                                        value: _scrollProgress,
-                                        minHeight: 5,
-                                        backgroundColor: colorScheme
-                                            .surfaceContainerHighest,
-                                        valueColor: AlwaysStoppedAnimation(
-                                          colorScheme.onSurface,
+                                          ),
                                         ),
                                       ),
-                                    ),
+                                    ],
                                   ),
-                                ],
+                                ),
                               ),
-                            ),
-                          ),
+                            );
+                          },
                         );
                       },
                     );

@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+
 import '../models/app_models.dart';
 import '../models/serial_issue_model.dart';
 import 'gutendex_service.dart';
@@ -20,10 +21,10 @@ class SerialImporterAndDeliveryService {
     GutendexService? gutendexService,
     SerialSplitterService? splitterService,
     SerialCacheService? cacheService,
-  })  : _db = firestore ?? FirebaseFirestore.instance,
-        _gutendex = gutendexService ?? GutendexService(),
-        _splitter = splitterService ?? const SerialSplitterService(),
-        _cache = cacheService ?? SerialCacheService();
+  }) : _db = firestore ?? FirebaseFirestore.instance,
+       _gutendex = gutendexService ?? GutendexService(),
+       _splitter = splitterService ?? const SerialSplitterService(),
+       _cache = cacheService ?? SerialCacheService();
 
   final FirebaseFirestore _db;
   final GutendexService _gutendex;
@@ -40,8 +41,7 @@ class SerialImporterAndDeliveryService {
       'author': 'Jane Austen',
       'year': 1813,
       'genres': ['Classics', 'Romance', 'Fiction'],
-      'summary':
-          'Elizabeth Bennet navigates pride, prejudice, and social expectations in Regency England.',
+      'summary': 'Elizabeth Bennet navigates pride, prejudice, and social expectations in Regency England.',
     },
     {
       'id': 84,
@@ -49,8 +49,7 @@ class SerialImporterAndDeliveryService {
       'author': 'Mary Shelley',
       'year': 1818,
       'genres': ['Classics', 'Gothic', 'Science Fiction'],
-      'summary':
-          'Victor Frankenstein brings a creature to life with tragic consequences for creator and creation alike.',
+      'summary': 'Victor Frankenstein brings a creature to life with tragic consequences for creator and creation alike.',
     },
     {
       'id': 11,
@@ -58,8 +57,7 @@ class SerialImporterAndDeliveryService {
       'author': 'Lewis Carroll',
       'year': 1865,
       'genres': ['Fantasy', 'Classics', 'Adventure'],
-      'summary':
-          'Alice tumbles down a rabbit hole into a whimsical world of riddles and eccentric characters.',
+      'summary': 'Alice tumbles down a rabbit hole into a whimsical world of riddles and eccentric characters.',
     },
     {
       'id': 1661,
@@ -67,8 +65,7 @@ class SerialImporterAndDeliveryService {
       'author': 'Arthur Conan Doyle',
       'year': 1892,
       'genres': ['Mystery', 'Detective', 'Classics'],
-      'summary':
-          'Twelve classic mysteries solved by detective Sherlock Holmes and Dr. John Watson.',
+      'summary': 'Twelve classic mysteries solved by detective Sherlock Holmes and Dr. John Watson.',
     },
     {
       'id': 2701,
@@ -76,8 +73,7 @@ class SerialImporterAndDeliveryService {
       'author': 'Herman Melville',
       'year': 1851,
       'genres': ['Adventure', 'Classics', 'Sea Stories'],
-      'summary':
-          'Captain Ahab leads the crew of the Pequod on an obsessive voyage across the seas.',
+      'summary': 'Captain Ahab leads the crew of the Pequod on an obsessive voyage across the seas.',
     },
   ];
 
@@ -105,7 +101,9 @@ class SerialImporterAndDeliveryService {
           .map((item) => (item as Map)['id'])
           .toList();
 
-      debugPrint('[GutendexImporter] Requesting book list from Gutendex API...');
+      debugPrint(
+        '[GutendexImporter] Requesting book list from Gutendex API...',
+      );
       final fetched = await _gutendex.fetchBooks(
         searchQuery: searchQuery,
         topic: topic,
@@ -113,10 +111,16 @@ class SerialImporterAndDeliveryService {
         page: page,
       );
       dtos = fetched as List;
-      debugPrint('[GutendexImporter] Fetched ${dtos.length} candidate books from Gutendex.');
+      debugPrint(
+        '[GutendexImporter] Fetched ${dtos.length} candidate books from Gutendex.',
+      );
     } catch (e) {
-      debugPrint('[GutendexImporter] Gutendex metadata request timed out/failed: $e');
-      debugPrint('[GutendexImporter] Switching to direct Project Gutenberg mirror fallback...');
+      debugPrint(
+        '[GutendexImporter] Gutendex metadata request timed out/failed: $e',
+      );
+      debugPrint(
+        '[GutendexImporter] Switching to direct Project Gutenberg mirror fallback...',
+      );
 
       dtos = _defaultStarterCatalog.take(maxBooksToImport).map((raw) {
         final item = raw as Map;
@@ -129,8 +133,7 @@ class SerialImporterAndDeliveryService {
           summary: item['summary'] as String,
           coverUrl:
               'https://www.gutenberg.org/cache/epub/$id/pg$id.cover.medium.jpg',
-          plainTextUrl:
-              'https://www.gutenberg.org/cache/epub/$id/pg$id.txt',
+          plainTextUrl: 'https://www.gutenberg.org/cache/epub/$id/pg$id.txt',
           genres: item['genres'] as List,
         );
       }).toList();
@@ -141,23 +144,33 @@ class SerialImporterAndDeliveryService {
     for (final rawDto in dtos.take(maxBooksToImport)) {
       final dto = rawDto as GutendexBookDto;
       final bookId = 'gutenberg_${dto.gutendexId}';
-      debugPrint('[GutendexImporter] Processing "$bookId" ("${dto.title}" by ${dto.author})...');
+      debugPrint(
+        '[GutendexImporter] Processing "$bookId" ("${dto.title}" by ${dto.author})...',
+      );
 
       try {
         final existing = await _booksCol.doc(bookId).get();
         if (existing.exists) {
-          debugPrint('[GutendexImporter] Skipping "$bookId" — already exists in Firestore.');
+          debugPrint(
+            '[GutendexImporter] Skipping "$bookId" — already exists in Firestore.',
+          );
           continue;
         }
 
-        final String rawText = await _gutendex.downloadPlainText(dto.plainTextUrl!);
-        debugPrint('[GutendexImporter] Downloaded ${rawText.length} characters for "$bookId".');
+        final String rawText = await _gutendex.downloadPlainText(
+          dto.plainTextUrl!,
+        );
+        debugPrint(
+          '[GutendexImporter] Downloaded ${rawText.length} characters for "$bookId".',
+        );
 
         final List splitIssues = _splitter.splitIntoIssues(
           bookId: bookId,
           rawText: rawText,
         );
-        debugPrint('[GutendexImporter] Split "$bookId" into ${splitIssues.length} issues.');
+        debugPrint(
+          '[GutendexImporter] Split "$bookId" into ${splitIssues.length} issues.',
+        );
 
         final book = BookModel(
           id: bookId,
@@ -172,7 +185,9 @@ class SerialImporterAndDeliveryService {
           totalIssues: splitIssues.length,
         );
 
-        debugPrint('[GutendexImporter] Saving book metadata to Firestore: books/$bookId');
+        debugPrint(
+          '[GutendexImporter] Saving book metadata to Firestore: books/$bookId',
+        );
         await _booksCol.doc(bookId).set(book.toMap(), SetOptions(merge: true));
 
         final batch = _db.batch();
@@ -182,18 +197,24 @@ class SerialImporterAndDeliveryService {
           batch.set(issuesCol.doc('issue_${issue.issueNumber}'), issue.toMap());
         }
 
-        debugPrint('[GutendexImporter] Committing ${splitIssues.length} issues for "$bookId"...');
+        debugPrint(
+          '[GutendexImporter] Committing ${splitIssues.length} issues for "$bookId"...',
+        );
         await batch.commit();
 
         importedCount++;
-        debugPrint('[GutendexImporter] Successfully imported "$bookId" ($importedCount/$maxBooksToImport).');
+        debugPrint(
+          '[GutendexImporter] Successfully imported "$bookId" ($importedCount/$maxBooksToImport).',
+        );
       } catch (e, stack) {
         debugPrint('[GutendexImporter] Failed to import "$bookId": $e');
         debugPrint('[GutendexImporter] Stack trace: $stack');
       }
     }
 
-    debugPrint('[GutendexImporter] Finished import. Total newly imported books: $importedCount');
+    debugPrint(
+      '[GutendexImporter] Finished import. Total newly imported books: $importedCount',
+    );
     return importedCount;
   }
 
@@ -230,13 +251,32 @@ class SerialImporterAndDeliveryService {
     int? customIntervalHours,
     int? customDeliveryHour,
   }) async {
+    if (!isPremiumUser) {
+      final existingSnap = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(uid)
+          .collection('serial_progress')
+          .get();
+      final activeCount = existingSnap.docs.where((d) {
+        final status = (d.data()['status'] as String?) ?? 'subscribed';
+        return d.id != bookId && status != 'completed';
+      }).length;
+
+      if (activeCount >= FreemiumLimits.maxFreeActiveSerials) {
+        throw Exception(
+          'Free accounts can subscribe to up to ${FreemiumLimits.maxFreeActiveSerials} active serials at once. Upgrade to Premium for unlimited serials.',
+        );
+      }
+    }
+
     final bookDoc = await _booksCol.doc(bookId).get();
     final book = BookModel.fromSnapshot(bookDoc);
 
     // Download Issue 1 immediately on subscribe
     await downloadIssueToCache(bookId: bookId, issueNumber: 1);
 
-    final useCustom = isPremiumUser &&
+    final useCustom =
+        isPremiumUser &&
         (customIntervalHours != null || customDeliveryHour != null);
     final intervalHours = useCustom ? (customIntervalHours ?? 24) : 24;
     final deliveryHour = useCustom ? (customDeliveryHour ?? 9) : 9;
@@ -296,7 +336,9 @@ class SerialImporterAndDeliveryService {
     required int preferredDeliveryHour,
   }) async {
     if (!isPremiumUser) {
-      throw Exception('Custom delivery schedules require a Premium subscription.');
+      throw Exception(
+        'Custom delivery schedules require a Premium subscription.',
+      );
     }
 
     final now = DateTime.now();
@@ -333,13 +375,20 @@ class SerialImporterAndDeliveryService {
 
       final elapsedHours = now.difference(schedule.nextDeliveryAt).inHours;
       final dueCount = 1 + (elapsedHours ~/ schedule.intervalHours);
-      final targetIssue = (schedule.highestDownloadedIssue + dueCount)
-          .clamp(1, schedule.totalIssues);
+      final targetIssue = (schedule.highestDownloadedIssue + dueCount).clamp(
+        1,
+        schedule.totalIssues,
+      );
 
-      for (int issueNum = schedule.highestDownloadedIssue + 1;
-          issueNum <= targetIssue;
-          issueNum++) {
-        await downloadIssueToCache(bookId: schedule.bookId, issueNumber: issueNum);
+      for (
+        int issueNum = schedule.highestDownloadedIssue + 1;
+        issueNum <= targetIssue;
+        issueNum++
+      ) {
+        await downloadIssueToCache(
+          bookId: schedule.bookId,
+          issueNumber: issueNum,
+        );
       }
 
       final nextDelivery = _computeNextDelivery(
@@ -379,7 +428,11 @@ class SerialImporterAndDeliveryService {
     required String bookId,
   }) async {
     await _usersCol.doc(uid).collection('serial_progress').doc(bookId).delete();
-    await _usersCol.doc(uid).collection('serial_schedules').doc(bookId).delete();
+    await _usersCol
+        .doc(uid)
+        .collection('serial_schedules')
+        .doc(bookId)
+        .delete();
     await _cache.removeSerialFromCache(bookId);
   }
 
@@ -398,16 +451,20 @@ class SerialImporterAndDeliveryService {
       preferredHour.clamp(0, 23),
     );
   }
-  Stream<SerialSubscriptionSchedule?> streamSchedule(String uid, String bookId) {
+
+  Stream<SerialSubscriptionSchedule?> streamSchedule(
+    String uid,
+    String bookId,
+  ) {
     return _usersCol
         .doc(uid)
         .collection('serial_schedules')
         .doc(bookId)
         .snapshots()
         .map((doc) {
-      if (!doc.exists || doc.data() == null) return null;
-      return SerialSubscriptionSchedule.fromMap(doc.id, doc.data()!);
-    });
+          if (!doc.exists || doc.data() == null) return null;
+          return SerialSubscriptionSchedule.fromMap(doc.id, doc.data()!);
+        });
   }
 
   Future<void> setSerialPaused({

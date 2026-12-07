@@ -30,7 +30,8 @@ class BookClubCreationPayload {
 }
 
 class CreateBookClubScreen extends StatefulWidget {
-  final List availableBooks; // Optional fallback: [{'id': 'b1', 'title': '...'}]
+  final List
+  availableBooks; // Optional fallback: [{'id': 'b1', 'title': '...'}]
   final ValueChanged onSubmit;
 
   const CreateBookClubScreen({
@@ -84,7 +85,7 @@ class _CreateBookClubScreenState extends State<CreateBookClubScreen> {
     }
   }
 
-  void _handleCreate(String? activeSelectedBookId) {
+  void _handleCreate(String? activeSelectedBookId) async {
     setState(() => _errorMessage = null);
     if (!_formKey.currentState!.validate()) return;
 
@@ -109,6 +110,16 @@ class _CreateBookClubScreenState extends State<CreateBookClubScreen> {
 
     setState(() => _isSubmitting = true);
     try {
+      final authService = context.read<AuthFirestoreService>();
+      final uid = authService.currentFirebaseUser?.uid ?? '';
+      final canCreate = await authService.canJoinOrCreateClub(uid);
+      if (!canCreate) {
+        setState(() {
+          _errorMessage =
+              'Free accounts can participate in or host up to ${FreemiumLimits.maxFreeActiveClubs} active book clubs at once. Upgrade to Premium for unlimited clubs.';
+        });
+        return;
+      }
       widget.onSubmit(
         BookClubCreationPayload(
           name: _nameController.text.trim(),

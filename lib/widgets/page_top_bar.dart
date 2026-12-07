@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import '../theme/app_theme.dart';
 
 class PageTopBar extends StatelessWidget {
@@ -28,11 +29,22 @@ class PageTopBar extends StatelessWidget {
           if (showBackButton)
             IconButton(
               icon: Icon(Icons.arrow_back_ios_new, size: 20, color: iconColor),
-              onPressed: onBackPressed ?? () => Navigator.of(context).maybePop(),
+              onPressed:
+                  onBackPressed ??
+                  () {
+                    if (context.canPop()) {
+                      context.pop();
+                    } else {
+                      context.go('/home');
+                    }
+                  },
             )
           else
             const SizedBox(width: 48),
-          if (trailingAction != null) trailingAction! else const SizedBox(width: 48),
+          if (trailingAction != null)
+            trailingAction!
+          else
+            const SizedBox(width: 48),
         ],
       ),
     );

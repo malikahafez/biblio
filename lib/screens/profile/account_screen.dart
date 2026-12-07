@@ -543,13 +543,38 @@ class _AccountScreenState extends State<AccountScreen> {
                             Expanded(
                               child: ListView.separated(
                                 padding: EdgeInsets.zero,
-                                itemCount: extraMenuItems.length + 1,
+                                itemCount: extraMenuItems.length + 2,
                                 separatorBuilder: (_, _) => Divider(
                                   height: 1,
                                   color: colorScheme.outlineVariant,
                                 ),
                                 itemBuilder: (context, index) {
                                   if (index == extraMenuItems.length) {
+                                    return ListTile(
+                                      contentPadding:
+                                          const EdgeInsets.symmetric(
+                                            horizontal: 20,
+                                            vertical: 6,
+                                          ),
+                                      title: Text(
+                                        'Delete account',
+                                        style: TextStyle(
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w500,
+                                          color: colorScheme.error,
+                                        ),
+                                      ),
+                                      onTap: () {
+                                        Navigator.of(context).pop();
+                                        _confirmAndDeleteAccount(
+                                          authService: authService,
+                                          currentEmail: resolvedEmail,
+                                        );
+                                      },
+                                    );
+                                  }
+
+                                  if (index == extraMenuItems.length + 1) {
                                     return ListTile(
                                       contentPadding:
                                           const EdgeInsets.symmetric(

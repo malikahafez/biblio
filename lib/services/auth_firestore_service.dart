@@ -200,7 +200,10 @@ class AuthFirestoreService {
     return _clubsCol
         .where('isPrivate', isEqualTo: false)
         .snapshots()
-        .map((snap) => snap.docs.map(BookClubModel.fromSnapshot).toList());
+        .map((snap) => snap.docs
+            .map(BookClubModel.fromSnapshot)
+            .where((club) => !club.isEnded)
+            .toList());
   }
 
   //notifications

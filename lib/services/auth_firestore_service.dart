@@ -493,7 +493,7 @@ class AuthFirestoreService {
   }
 
   //posts and comments:
-  Future createClubPost({
+  Future<void> createClubPost({
     required String clubId,
     required String authorId,
     required String authorName,
@@ -501,14 +501,21 @@ class AuthFirestoreService {
     required String bodyText,
     bool containsSpoiler = false,
   }) async {
-    await _clubsCol.doc(clubId).collection('posts').add({
+    final postRef = _db
+        .collection('book_clubs')
+        .doc(clubId)
+        .collection('posts')
+        .doc();
+
+    await postRef.set({
+      'clubId': clubId,
       'authorId': authorId,
       'authorName': authorName,
       'authorAvatarUrl': authorAvatarUrl,
       'bodyText': bodyText.trim(),
       'containsSpoiler': containsSpoiler,
-      'commentCount': 0,
       'reactions': {'like': 0, 'heart': 0, 'wow': 0, 'smile': 0},
+      'commentCount': 0,
       'createdAt': Timestamp.fromDate(DateTime.now()),
     });
   }
@@ -526,7 +533,7 @@ class AuthFirestoreService {
         );
   }
 
-  Future addPostComment({
+  Future<void> addPostComment({
     required String clubId,
     required String postId,
     required String authorId,
@@ -535,11 +542,15 @@ class AuthFirestoreService {
     required String commentText,
     bool containsSpoiler = false,
   }) async {
-    final postRef = _clubsCol.doc(clubId).collection('posts').doc(postId);
-    final batch = _db.batch();
+    final postRef = _db
+        .collection('book_clubs')
+        .doc(clubId)
+        .collection('posts')
+        .doc(postId);
+    final commentRef = postRef.collection('comments').doc();
 
-    final newCommentRef = postRef.collection('comments').doc();
-    batch.set(newCommentRef, {
+    final batch = _db.batch();
+    batch.set(commentRef, {
       'authorId': authorId,
       'authorName': authorName,
       'replyToAuthor': replyToAuthor,
@@ -548,7 +559,6 @@ class AuthFirestoreService {
       'reactions': {'like': 0, 'heart': 0, 'wow': 0, 'smile': 0},
       'createdAt': Timestamp.fromDate(DateTime.now()),
     });
-
     batch.set(postRef, {
       'commentCount': FieldValue.increment(1),
     }, SetOptions(merge: true));

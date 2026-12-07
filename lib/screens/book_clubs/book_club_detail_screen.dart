@@ -1,7 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-
 import '../../models/app_models.dart';
 import '../../services/auth_firestore_service.dart';
 import '../../services/spoiler_detection_service.dart';
@@ -10,7 +9,7 @@ import '../../widgets/current_serial_card.dart';
 import '../../widgets/discussion_post_card.dart';
 import '../../widgets/page_top_bar.dart';
 
-class BookClubDetailScreen extends StatelessWidget {
+class BookClubDetailScreen extends StatefulWidget {
   final String clubId;
   final String clubName;
   final String bookId;
@@ -40,6 +39,44 @@ class BookClubDetailScreen extends StatelessWidget {
     required this.onStartReply,
   });
 
+  @override
+  State<BookClubDetailScreen> createState() => _BookClubDetailScreenState();
+}
+
+class _BookClubDetailScreenState extends State<BookClubDetailScreen> {
+  bool _streamsInitialized = false;
+
+  late final AuthFirestoreService _authService;
+  late final String _uid;
+  late final Stream _userProfileStream;
+  late final Stream _clubDetailStream;
+  late final Stream _booksStream;
+  late final Stream _userProgressStream;
+  late final Stream _latestPostStream;
+  final Map<String, Stream> _commentStreams = {};
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_streamsInitialized) {
+      _streamsInitialized = true;
+      _authService = context.read<AuthFirestoreService>();
+      _uid = _authService.currentFirebaseUser?.uid ?? '';
+      _userProfileStream = _authService.streamUserProfile(_uid);
+      _clubDetailStream = _authService.streamClubDetail(widget.clubId);
+      _booksStream = _authService.streamBooks();
+      _userProgressStream = _authService.streamUserSerialProgress(_uid);
+      _latestPostStream = _authService.streamClubPosts(widget.clubId, limit: 1);
+    }
+  }
+
+  Stream _getCommentsStream(String postId) {
+    return _commentStreams.putIfAbsent(
+      postId,
+      () => _authService.streamPostComments(widget.clubId, postId),
+    );
+  }
+
   String _formatPostDate(DateTime dt) {
     final dd = dt.day.toString().padLeft(2, '0');
     final mm = dt.month.toString().padLeft(2, '0');
@@ -49,28 +86,26 @@ class BookClubDetailScreen extends StatelessWidget {
   }
 
   Future<bool> _detectSpoiler(
-    BuildContext context,
     String text, {
     bool manualFlag = false,
   }) async {
     if (manualFlag) return true;
     try {
       final spoilerService = context.read<SpoilerDetectionService>();
-      return await spoilerService.isSpoiler(text);
+      return await spoilerService
+          .isSpoiler(text)
+          .timeout(const Duration(seconds: 3), onTimeout: () => false);
     } catch (_) {
       return false;
     }
   }
 
-  void _openReplyComposer({
-    required BuildContext context,
-    required AuthFirestoreService authService,
-    required String uid,
+  Future<void> _openReplyComposer({
     required String authorName,
     required String postId,
     String? replyToAuthor,
     required bool isClubEnded,
-  }) {
+  }) async {
     if (isClubEnded) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -86,154 +121,188 @@ class BookClubDetailScreen extends StatelessWidget {
     bool manualSpoiler = false;
     bool isSending = false;
 
-    showModalBottomSheet(
+    await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       builder: (ctx) => StatefulBuilder(
-        builder: (sheetCtx, setSheetState) => Padding(
-          padding: EdgeInsets.fromLTRB(
-            20,
-            20,
-            20,
-            MediaQuery.of(sheetCtx).viewInsets.bottom + 24,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                replyToAuthor != null
-                    ? 'Reply to @$replyToAuthor'
-                    : 'Add a comment',
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: controller,
-                // autofocus: true,
-                maxLines: 3,
-                enabled: !isSending,
-                decoration: const InputDecoration(
-                  hintText: 'Write your thoughts...',
-                ),
-              ),
-              const SizedBox(height: 8),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Contains spoilers'),
-                value: manualSpoiler,
-                onChanged: isSending
-                    ? null
-                    : (val) => setSheetState(() => manualSpoiler = val),
-              ),
-              const SizedBox(height: 10),
-              Align(
-                alignment: Alignment.centerRight,
-                child: ElevatedButton(
-                  onPressed: isSending
-                      ? null
-                      : () async {
-                          final text = controller.text.trim();
-                          if (text.isEmpty) return;
+        builder: (sheetCtx, setSheetState) => SafeArea(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              20,
+              20,
+              20,
+              MediaQuery.of(sheetCtx).viewInsets.bottom + 24,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    replyToAuthor != null
+                        ? 'Reply to @$replyToAuthor'
+                        : 'Add a comment',
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: controller,
+                    maxLines: 3,
+                    enabled: !isSending,
+                    decoration: const InputDecoration(
+                      hintText: 'Write your thoughts...',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Material(
+                    type: MaterialType.transparency,
+                    child: SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Contains spoilers'),
+                      value: manualSpoiler,
+                      onChanged: isSending
+                          ? null
+                          : (val) =>
+                              setSheetState(() => manualSpoiler = val),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: ElevatedButton(
+                      onPressed: isSending
+                          ? null
+                          : () async {
+                              final text = controller.text.trim();
+                              if (text.isEmpty) return;
 
-                          setSheetState(() => isSending = true);
-                          final detectedSpoiler = await _detectSpoiler(
-                            context,
-                            text,
-                            manualFlag: manualSpoiler,
-                          );
+                              setSheetState(() => isSending = true);
+                              try {
+                                final detectedSpoiler = await _detectSpoiler(
+                                  text,
+                                  manualFlag: manualSpoiler,
+                                );
 
-                          if (uid.isNotEmpty) {
-                            await authService.addPostComment(
-                              clubId: clubId,
-                              postId: postId,
-                              authorId: uid,
-                              authorName: authorName,
-                              replyToAuthor: replyToAuthor,
-                              commentText: text,
-                              containsSpoiler: detectedSpoiler,
-                            );
-                          }
+                                if (_uid.isNotEmpty) {
+                                  await _authService
+                                      .addPostComment(
+                                        clubId: widget.clubId,
+                                        postId: postId,
+                                        authorId: _uid,
+                                        authorName: authorName,
+                                        replyToAuthor: replyToAuthor,
+                                        commentText: text,
+                                        containsSpoiler: detectedSpoiler,
+                                      )
+                                      .timeout(const Duration(seconds: 10));
+                                }
 
-                          onStartReply(replyToAuthor);
-                          if (sheetCtx.mounted) {
-                            Navigator.pop(sheetCtx);
-                          }
-                        },
-                  child: const Text('Send'),
-                ),
+                                widget.onStartReply(replyToAuthor);
+
+                                if (sheetCtx.mounted) {
+                                  FocusScope.of(sheetCtx).unfocus();
+                                  Navigator.pop(sheetCtx);
+                                }
+                              } catch (e) {
+                                if (sheetCtx.mounted) {
+                                  setSheetState(() => isSending = false);
+                                }
+                                if (mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        'Could not add comment: $e',
+                                      ),
+                                    ),
+                                  );
+                                }
+                              }
+                            },
+                      child: isSending
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Text('Send'),
+                    ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),
     );
+
+    Future.delayed(const Duration(milliseconds: 300), controller.dispose);
   }
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final colors = context.appColors;
-    final authService = context.read<AuthFirestoreService>();
-    final uid = authService.currentFirebaseUser?.uid ?? '';
 
     return StreamBuilder(
-      stream: authService.streamUserProfile(uid),
+      stream: _userProfileStream,
       builder: (context, userSnap) {
         final user = userSnap.data as AppUser?;
         final effectiveHideSpoilers =
-            user?.hideSpoilersByDefault ?? hideSpoilersByDefault;
+            user?.hideSpoilersByDefault ?? widget.hideSpoilersByDefault;
         final currentUsername = (user?.username.isNotEmpty ?? false)
             ? user!.username
             : 'Member';
 
         return StreamBuilder(
-          stream: authService.streamClubDetail(clubId),
+          stream: _clubDetailStream,
           builder: (context, clubSnap) {
             final dbClub = clubSnap.data as BookClubModel?;
             final resolvedClubName = (dbClub?.name.isNotEmpty ?? false)
                 ? dbClub!.name
-                : clubName;
+                : widget.clubName;
             final resolvedBookId = (dbClub?.bookId.isNotEmpty ?? false)
                 ? dbClub!.bookId
-                : bookId;
+                : widget.bookId;
             final resolvedBookTitle = (dbClub?.bookTitle.isNotEmpty ?? false)
                 ? dbClub!.bookTitle
-                : bookTitle;
+                : widget.bookTitle;
             final isClubEnded = dbClub?.isEnded ?? false;
 
             return StreamBuilder(
-              stream: authService.streamBooks(),
+              stream: _booksStream,
               builder: (context, booksSnap) {
                 final allBooks = (booksSnap.data as List?) ?? const [];
                 final matchedBooks = allBooks
                     .where((b) => (b as BookModel).id == resolvedBookId)
                     .toList();
-                final dbBook =
-                    matchedBooks.isNotEmpty ? matchedBooks.first as BookModel : null;
+                final dbBook = matchedBooks.isNotEmpty
+                    ? matchedBooks.first as BookModel
+                    : null;
                 final resolvedCoverUrl =
                     (dbClub?.coverUrl != null && dbClub!.coverUrl!.isNotEmpty)
                         ? dbClub.coverUrl
-                        : (dbBook?.coverUrl ?? bookCoverUrl);
+                        : (dbBook?.coverUrl ?? widget.bookCoverUrl);
 
                 return StreamBuilder(
-                  stream: authService.streamUserSerialProgress(uid),
+                  stream: _userProgressStream,
                   builder: (context, progSnap) {
                     final progList = (progSnap.data as List?) ?? const [];
                     final matchedProg = progList
                         .where(
-                          (p) => (p as SerialProgressModel).bookId == resolvedBookId,
+                          (p) =>
+                              (p as SerialProgressModel).bookId ==
+                              resolvedBookId,
                         )
                         .toList();
                     final resolvedProgress = matchedProg.isNotEmpty
                         ? (matchedProg.first as SerialProgressModel).progress
-                        : readingProgress;
+                        : widget.readingProgress;
 
                     return StreamBuilder(
-                      stream: authService.streamClubPosts(clubId, limit: 1),
+                      stream: _latestPostStream,
                       builder: (context, postsSnap) {
                         final posts = (postsSnap.data as List?) ?? const [];
                         final newestPost = posts.isNotEmpty
@@ -254,15 +323,15 @@ class BookClubDetailScreen extends StatelessWidget {
                             postReactions: p.reactions,
                             replies: formattedReplies,
                             onReactPost: (reactionKey) {
-                              authService.reactToClubPost(
-                                clubId: clubId,
+                              _authService.reactToClubPost(
+                                clubId: widget.clubId,
                                 postId: p.id,
                                 reactionKey: reactionKey,
                               );
                             },
                             onReactComment: (commentId, reactionKey) {
-                              authService.reactToPostComment(
-                                clubId: clubId,
+                              _authService.reactToPostComment(
+                                clubId: widget.clubId,
                                 postId: p.id,
                                 commentId: commentId,
                                 reactionKey: reactionKey,
@@ -270,9 +339,6 @@ class BookClubDetailScreen extends StatelessWidget {
                             },
                             onReply: (replyToAuthor) {
                               _openReplyComposer(
-                                context: context,
-                                authService: authService,
-                                uid: uid,
                                 authorName: currentUsername,
                                 postId: p.id,
                                 replyToAuthor: replyToAuthor,
@@ -285,10 +351,7 @@ class BookClubDetailScreen extends StatelessWidget {
                         final Widget? postWidget;
                         if (newestPost != null) {
                           postWidget = StreamBuilder(
-                            stream: authService.streamPostComments(
-                              clubId,
-                              newestPost.id,
-                            ),
+                            stream: _getCommentsStream(newestPost.id),
                             builder: (context, commentsSnap) {
                               final rawComments =
                                   (commentsSnap.data as List?) ?? const [];
@@ -302,7 +365,8 @@ class BookClubDetailScreen extends StatelessWidget {
                                   'id': (c['id'] as String?) ?? '',
                                   'authorName':
                                       (c['authorName'] as String?) ?? 'Member',
-                                  'replyToAuthor': c['replyToAuthor'] as String?,
+                                  'replyToAuthor':
+                                      c['replyToAuthor'] as String?,
                                   'bodyText': (c['bodyText'] as String?) ?? '',
                                   'containsSpoiler':
                                       (c['containsSpoiler'] as bool?) ?? false,
@@ -315,7 +379,7 @@ class BookClubDetailScreen extends StatelessWidget {
                             },
                           );
                         } else {
-                          postWidget = latestPost;
+                          postWidget = widget.latestPost;
                         }
 
                         return Scaffold(
@@ -330,7 +394,7 @@ class BookClubDetailScreen extends StatelessWidget {
                                       size: 26,
                                       color: colorScheme.onSurface,
                                     ),
-                                    onPressed: onOpenSettings,
+                                    onPressed: widget.onOpenSettings,
                                   ),
                                 ),
                                 Expanded(
@@ -355,8 +419,8 @@ class BookClubDetailScreen extends StatelessWidget {
                                           bookTitle: resolvedBookTitle,
                                           coverUrl: resolvedCoverUrl,
                                           progress: resolvedProgress,
-                                          onTap: onOpenReader,
-                                          onAddNewSerial: onOpenReader,
+                                          onTap: widget.onOpenReader,
+                                          onAddNewSerial: widget.onOpenReader,
                                         ),
                                         const SizedBox(height: 22),
                                         Text(
@@ -415,7 +479,8 @@ class BookClubDetailScreen extends StatelessWidget {
                                         Align(
                                           alignment: Alignment.centerRight,
                                           child: TextButton(
-                                            onPressed: onSeeAllDiscussions,
+                                            onPressed:
+                                                widget.onSeeAllDiscussions,
                                             child: Text(
                                               'see all',
                                               style: TextStyle(

@@ -1,8 +1,10 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../models/app_models.dart';
 import '../../services/auth_firestore_service.dart';
+import '../../services/spoiler_detection_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/current_serial_card.dart';
 import '../../widgets/discussion_post_card.dart';
@@ -46,6 +48,131 @@ class BookClubDetailScreen extends StatelessWidget {
     return '$dd/$mm/${dt.year} $hh:$min';
   }
 
+  Future<bool> _detectSpoiler(
+    BuildContext context,
+    String text, {
+    bool manualFlag = false,
+  }) async {
+    if (manualFlag) return true;
+    try {
+      final spoilerService = context.read<SpoilerDetectionService>();
+      return await spoilerService.isSpoiler(text);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void _openReplyComposer({
+    required BuildContext context,
+    required AuthFirestoreService authService,
+    required String uid,
+    required String authorName,
+    required String postId,
+    String? replyToAuthor,
+    required bool isClubEnded,
+  }) {
+    if (isClubEnded) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'This book club has ended. New replies are locked.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    final controller = TextEditingController();
+    bool manualSpoiler = false;
+    bool isSending = false;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (sheetCtx, setSheetState) => Padding(
+          padding: EdgeInsets.fromLTRB(
+            20,
+            20,
+            20,
+            MediaQuery.of(sheetCtx).viewInsets.bottom + 24,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                replyToAuthor != null
+                    ? 'Reply to @$replyToAuthor'
+                    : 'Add a comment',
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: controller,
+                autofocus: true,
+                maxLines: 3,
+                enabled: !isSending,
+                decoration: const InputDecoration(
+                  hintText: 'Write your thoughts...',
+                ),
+              ),
+              const SizedBox(height: 8),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Contains spoilers'),
+                value: manualSpoiler,
+                onChanged: isSending
+                    ? null
+                    : (val) => setSheetState(() => manualSpoiler = val),
+              ),
+              const SizedBox(height: 10),
+              Align(
+                alignment: Alignment.centerRight,
+                child: ElevatedButton(
+                  onPressed: isSending
+                      ? null
+                      : () async {
+                          final text = controller.text.trim();
+                          if (text.isEmpty) return;
+
+                          setSheetState(() => isSending = true);
+                          final detectedSpoiler = await _detectSpoiler(
+                            context,
+                            text,
+                            manualFlag: manualSpoiler,
+                          );
+
+                          if (uid.isNotEmpty) {
+                            await authService.addPostComment(
+                              clubId: clubId,
+                              postId: postId,
+                              authorId: uid,
+                              authorName: authorName,
+                              replyToAuthor: replyToAuthor,
+                              commentText: text,
+                              containsSpoiler: detectedSpoiler,
+                            );
+                          }
+
+                          onStartReply(replyToAuthor);
+                          if (sheetCtx.mounted) {
+                            Navigator.pop(sheetCtx);
+                          }
+                        },
+                  child: const Text('Send'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -59,6 +186,9 @@ class BookClubDetailScreen extends StatelessWidget {
         final user = userSnap.data as AppUser?;
         final effectiveHideSpoilers =
             user?.hideSpoilersByDefault ?? hideSpoilersByDefault;
+        final currentUsername = (user?.username.isNotEmpty ?? false)
+            ? user!.username
+            : 'Member';
 
         return StreamBuilder(
           stream: authService.streamClubDetail(clubId),
@@ -82,14 +212,12 @@ class BookClubDetailScreen extends StatelessWidget {
                 final matchedBooks = allBooks
                     .where((b) => (b as BookModel).id == resolvedBookId)
                     .toList();
-                final dbBook = matchedBooks.isNotEmpty
-                    ? matchedBooks.first as BookModel
-                    : null;
-
+                final dbBook =
+                    matchedBooks.isNotEmpty ? matchedBooks.first as BookModel : null;
                 final resolvedCoverUrl =
                     (dbClub?.coverUrl != null && dbClub!.coverUrl!.isNotEmpty)
-                    ? dbClub.coverUrl
-                    : (dbBook?.coverUrl ?? bookCoverUrl);
+                        ? dbClub.coverUrl
+                        : (dbBook?.coverUrl ?? bookCoverUrl);
 
                 return StreamBuilder(
                   stream: authService.streamUserSerialProgress(uid),
@@ -97,9 +225,7 @@ class BookClubDetailScreen extends StatelessWidget {
                     final progList = (progSnap.data as List?) ?? const [];
                     final matchedProg = progList
                         .where(
-                          (p) =>
-                              (p as SerialProgressModel).bookId ==
-                              resolvedBookId,
+                          (p) => (p as SerialProgressModel).bookId == resolvedBookId,
                         )
                         .toList();
                     final resolvedProgress = matchedProg.isNotEmpty
@@ -114,41 +240,78 @@ class BookClubDetailScreen extends StatelessWidget {
                             ? posts.first as DiscussionPostModel
                             : null;
 
-                        final Widget? postWidget;
-
-                        if (newestPost != null) {
-                          postWidget = DiscussionPostCard(
-                            postId: newestPost.id,
-                            authorName: newestPost.authorName,
-                            authorAvatarUrl: newestPost.authorAvatarUrl,
-                            formattedDate: _formatPostDate(
-                              newestPost.createdAt,
-                            ),
-                            bodyText: newestPost.bodyText,
-                            containsSpoiler: newestPost.containsSpoiler,
+                        Widget buildLatestPostCard(List formattedReplies) {
+                          final p = newestPost!;
+                          return DiscussionPostCard(
+                            postId: p.id,
+                            authorName: p.authorName,
+                            authorAvatarUrl: p.authorAvatarUrl,
+                            formattedDate: _formatPostDate(p.createdAt),
+                            bodyText: p.bodyText,
+                            containsSpoiler: p.containsSpoiler,
                             hideSpoilerByDefault: effectiveHideSpoilers,
-                            commentCount: newestPost.commentCount,
-                            postReactions: newestPost.reactions,
+                            commentCount: formattedReplies.length,
+                            postReactions: p.reactions,
+                            replies: formattedReplies,
                             onReactPost: (reactionKey) {
                               authService.reactToClubPost(
                                 clubId: clubId,
-                                postId: newestPost.id,
+                                postId: p.id,
                                 reactionKey: reactionKey,
                               );
                             },
-                            onReactComment: (_, _) {},
+                            onReactComment: (commentId, reactionKey) {
+                              authService.reactToPostComment(
+                                clubId: clubId,
+                                postId: p.id,
+                                commentId: commentId,
+                                reactionKey: reactionKey,
+                              );
+                            },
                             onReply: (replyToAuthor) {
-                              if (isClubEnded) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text(
-                                      'This book club has ended. New replies are locked.',
-                                    ),
-                                  ),
-                                );
-                                return;
-                              }
-                              onStartReply(replyToAuthor);
+                              _openReplyComposer(
+                                context: context,
+                                authService: authService,
+                                uid: uid,
+                                authorName: currentUsername,
+                                postId: p.id,
+                                replyToAuthor: replyToAuthor,
+                                isClubEnded: isClubEnded,
+                              );
+                            },
+                          );
+                        }
+
+                        final Widget? postWidget;
+                        if (newestPost != null) {
+                          postWidget = StreamBuilder(
+                            stream: authService.streamPostComments(
+                              clubId,
+                              newestPost.id,
+                            ),
+                            builder: (context, commentsSnap) {
+                              final rawComments =
+                                  (commentsSnap.data as List?) ?? const [];
+                              final formattedReplies = rawComments.map((item) {
+                                final c = item as Map;
+                                final createdAt = c['createdAt'];
+                                final formattedDate = createdAt is Timestamp
+                                    ? _formatPostDate(createdAt.toDate())
+                                    : '';
+                                return {
+                                  'id': (c['id'] as String?) ?? '',
+                                  'authorName':
+                                      (c['authorName'] as String?) ?? 'Member',
+                                  'replyToAuthor': c['replyToAuthor'] as String?,
+                                  'bodyText': (c['bodyText'] as String?) ?? '',
+                                  'containsSpoiler':
+                                      (c['containsSpoiler'] as bool?) ?? false,
+                                  'formattedDate': formattedDate,
+                                  'reactions':
+                                      (c['reactions'] as Map?) ?? const {},
+                                };
+                              }).toList();
+                              return buildLatestPostCard(formattedReplies);
                             },
                           );
                         } else {

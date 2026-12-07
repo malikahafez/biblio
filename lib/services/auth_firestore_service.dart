@@ -114,6 +114,55 @@ class AuthFirestoreService {
     });
   }
 
+  Future deleteUserAccountData(String uid) async {
+    if (uid.isEmpty) return;
+
+    final userRef = _usersCol.doc(uid);
+    final subcollections = [
+      'serial_progress',
+      'tbr_lists',
+      'muted_clubs',
+      'monthly_stats',
+      'notifications',
+      'preferences',
+    ];
+
+    for (final subName in subcollections) {
+      final subRef = userRef.collection(subName);
+      final snap = await subRef.get();
+      if (snap.docs.isNotEmpty) {
+        final batch = _db.batch();
+        for (final doc in snap.docs) {
+          // Also remove any nested 'notes' inside serial_progress docs
+          if (subName == 'serial_progress') {
+            final notesSnap = await doc.reference.collection('notes').get();
+            for (final noteDoc in notesSnap.docs) {
+              batch.delete(noteDoc.reference);
+            }
+          }
+          batch.delete(doc.reference);
+        }
+        await batch.commit();
+      }
+    }
+
+    // Remove user from any book clubs they joined
+    final clubsSnap = await _clubsCol
+        .where('memberIds', arrayContains: uid)
+        .get();
+    if (clubsSnap.docs.isNotEmpty) {
+      final membershipBatch = _db.batch();
+      for (final clubDoc in clubsSnap.docs) {
+        membershipBatch.set(clubDoc.reference, {
+          'memberIds': FieldValue.arrayRemove([uid]),
+        }, SetOptions(merge: true));
+      }
+      await membershipBatch.commit();
+    }
+
+    await userRef.delete();
+  }
+
   Future<void> updateSpoilerPreference(String uid, bool hideSpoilers) {
     return _usersCol.doc(uid).set({
       'hideSpoilersByDefault': hideSpoilers,
@@ -200,10 +249,12 @@ class AuthFirestoreService {
     return _clubsCol
         .where('isPrivate', isEqualTo: false)
         .snapshots()
-        .map((snap) => snap.docs
-            .map(BookClubModel.fromSnapshot)
-            .where((club) => !club.isEnded)
-            .toList());
+        .map(
+          (snap) => snap.docs
+              .map(BookClubModel.fromSnapshot)
+              .where((club) => !club.isEnded)
+              .toList(),
+        );
   }
 
   //notifications

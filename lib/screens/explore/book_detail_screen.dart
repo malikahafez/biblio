@@ -93,6 +93,7 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
     setState(() => _isSubscribing = true);
     try {
       final authService = context.read<AuthFirestoreService>();
+      final serialService = context.read<SerialImporterAndDeliveryService>();
       final allowed = await authService.canSubscribeToMoreSerials(uid);
       if (!allowed) {
         if (mounted) {
@@ -114,7 +115,6 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
         }
         return;
       }
-      final serialService = context.read<SerialImporterAndDeliveryService>();
       await serialService.subscribeToSerial(
         uid: uid,
         bookId: widget.bookId,

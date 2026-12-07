@@ -249,6 +249,142 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
     );
   }
 
+  Future _openWriteReviewDialog({
+    required AuthFirestoreService authService,
+    required String uid,
+    required String reviewerName,
+  }) async {
+    if (uid.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please sign in to write a review.')),
+      );
+      return;
+    }
+
+    final textController = TextEditingController();
+    int selectedRating = 5;
+    bool manualSpoiler = false;
+    bool isSubmitting = false;
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (dialogCtx, setDialogState) => AlertDialog(
+          title: const Text('Write a Review'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Rating',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  children: List.generate(5, (i) {
+                    final starValue = i + 1;
+                    final active = starValue <= selectedRating;
+                    return IconButton(
+                      visualDensity: VisualDensity.compact,
+                      onPressed: isSubmitting
+                          ? null
+                          : () => setDialogState(
+                              () => selectedRating = starValue,
+                            ),
+                      icon: Icon(
+                        active ? Icons.star_rounded : Icons.star_border_rounded,
+                        color: active
+                            ? Theme.of(dialogCtx).colorScheme.primary
+                            : null,
+                      ),
+                    );
+                  }),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: textController,
+                  maxLines: 4,
+                  enabled: !isSubmitting,
+                  decoration: const InputDecoration(
+                    hintText: 'Share your thoughts on this serial...',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Contains spoilers'),
+                  value: manualSpoiler,
+                  onChanged: isSubmitting
+                      ? null
+                      : (val) => setDialogState(() => manualSpoiler = val),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: isSubmitting ? null : () => Navigator.pop(dialogCtx),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: isSubmitting
+                  ? null
+                  : () async {
+                      final reviewText = textController.text.trim();
+                      if (reviewText.isEmpty) return;
+
+                      setDialogState(() => isSubmitting = true);
+                      try {
+                        bool detectedSpoiler = manualSpoiler;
+                        try {
+                          final spoilerService = context
+                              .read<SpoilerDetectionService>();
+                          if (!detectedSpoiler) {
+                            detectedSpoiler = await spoilerService.isSpoiler(
+                              reviewText,
+                            );
+                          }
+                        } catch (_) {
+                          // Keep manualSpoiler if SpoilerDetectionService is not registered
+                        }
+
+                        await authService.createBookReview(
+                          bookId: widget.bookId,
+                          reviewerId: uid,
+                          reviewerName: reviewerName,
+                          reviewText: reviewText,
+                          rating: selectedRating,
+                          containsSpoiler: detectedSpoiler,
+                        );
+
+                        if (dialogCtx.mounted) {
+                          Navigator.pop(dialogCtx);
+                        }
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Review posted!')),
+                          );
+                        }
+                      } catch (e) {
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text('Could not post review: $e'),
+                            ),
+                          );
+                        }
+                        setDialogState(() => isSubmitting = false);
+                      }
+                    },
+              child: const Text('Post Review'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -294,7 +430,11 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                     final visibleReviews = _showAllReviews
                         ? allReviews
                         : allReviews.take(2).toList();
-
+                    final reviewerName = (user?.username.isNotEmpty ?? false)
+                        ? user!.username
+                        : ((user?.fullName.isNotEmpty ?? false)
+                              ? user!.fullName
+                              : 'Reader');
                     return Scaffold(
                       body: SafeArea(
                         child: Column(
@@ -446,12 +586,31 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                                     const SizedBox(height: 18),
                                     Divider(color: colorScheme.outlineVariant),
                                     const SizedBox(height: 12),
-                                    Text(
-                                      'reviews',
-                                      style: TextStyle(
-                                        fontSize: 15,
-                                        color: colors.textMuted,
-                                      ),
+                                    Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        Text(
+                                          'reviews',
+                                          style: TextStyle(
+                                            fontSize: 15,
+                                            color: colors.textMuted,
+                                          ),
+                                        ),
+                                        TextButton.icon(
+                                          onPressed: () =>
+                                              _openWriteReviewDialog(
+                                                authService: authService,
+                                                uid: uid,
+                                                reviewerName: reviewerName,
+                                              ),
+                                          icon: const Icon(
+                                            Icons.rate_review_outlined,
+                                            size: 16,
+                                          ),
+                                          label: const Text('Write review'),
+                                        ),
+                                      ],
                                     ),
                                     const SizedBox(height: 12),
                                     if (visibleReviews.isEmpty)

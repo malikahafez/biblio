@@ -27,6 +27,9 @@ to test out gorouter deep linking:
 In another terminal run:
 adb shell am start -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d "https://biblio.app/clubs/club_1" com.example.biblio
 adb shell am start -a android.intent.action.VIEW -d "https://biblio.app/reader/s1?issue=3" com.example.biblio
+adb shell am start -a android.intent.action.VIEW -d "biblio://book/gutendex_84"
+adb shell am start -a android.intent.action.VIEW -d "biblio://tbr?uid=<FREE_UID>&listId=seed_tbr_free"
+adb shell am start -a android.intent.action.VIEW -d "biblio://join/BIBLIO2026"
 
 there is a problem with tflite flutter java version compatibility******
 (Execution failed for task ':tflite_flutter:compileDebugKotlin'.

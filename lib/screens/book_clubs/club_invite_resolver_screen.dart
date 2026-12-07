@@ -1,0 +1,140 @@
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
+
+import '../../models/app_models.dart';
+import '../../services/auth_firestore_service.dart';
+import '../../theme/app_theme.dart';
+import '../../widgets/page_top_bar.dart';
+import '../explore/book_club_preview_screen.dart';
+import 'book_club_detail_screen.dart';
+
+class ClubInviteResolverScreen extends StatelessWidget {
+  final String? clubId;
+  final String? inviteCode;
+
+  const ClubInviteResolverScreen({super.key, this.clubId, this.inviteCode});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.appColors;
+    final authService = context.read<AuthFirestoreService>();
+    final uid = authService.currentFirebaseUser?.uid ?? '';
+
+    return StreamBuilder(
+      stream: authService.streamClubByIdOrInviteCode(
+        clubId: clubId,
+        inviteCode: inviteCode,
+      ),
+      builder: (context, snap) {
+        if (snap.connectionState == ConnectionState.waiting &&
+            snap.data == null) {
+          return const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          );
+        }
+
+        final club = snap.data as BookClubModel?;
+        if (club == null) {
+          return Scaffold(
+            body: SafeArea(
+              child: Column(
+                children: [
+                  const PageTopBar(showBackButton: true),
+                  Expanded(
+                    child: Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'Book club not found or invite link is invalid.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: colors.textMuted),
+                            ),
+                            const SizedBox(height: 16),
+                            ElevatedButton(
+                              onPressed: () => context.go('/explore'),
+                              child: const Text('Back to Explore'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
+
+        final providedCode = (inviteCode ?? '').trim().toUpperCase();
+        final clubCode = (club.inviteCode ?? '').trim().toUpperCase();
+        final isAlreadyMember = uid.isNotEmpty && club.memberIds.contains(uid);
+
+        // Private clubs require either existing membership, matching invite code, or direct clubId link
+        final hasValidPrivateAccess =
+            !club.isPrivate ||
+            isAlreadyMember ||
+            (clubId != null && clubId!.isNotEmpty && club.id == clubId) ||
+            (providedCode.isNotEmpty && providedCode == clubCode);
+
+        if (!hasValidPrivateAccess) {
+          return Scaffold(
+            body: SafeArea(
+              child: Column(
+                children: [
+                  const PageTopBar(showBackButton: true),
+                  Expanded(
+                    child: Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Text(
+                          'This is a private book club. A valid invite link or code is required.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: colors.textMuted),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
+
+        if (isAlreadyMember) {
+          return BookClubDetailScreen(
+            clubId: club.id,
+            clubName: club.name,
+            bookId: club.bookId,
+            bookTitle: club.bookTitle,
+            bookCoverUrl: club.coverUrl,
+            readingProgress: 0.0,
+            onOpenSettings: () => context.push('/clubs/${club.id}/settings'),
+            onOpenReader: () => context.push('/read/${club.bookId}'),
+            onSeeAllDiscussions: () =>
+                context.push('/clubs/${club.id}/discussions'),
+            onStartReply: (_) {},
+          );
+        }
+
+        return BookClubPreviewScreen(
+          clubId: club.id,
+          clubName: club.name,
+          memberCount: club.memberIds.length,
+          genre: (club.genre != null && club.genre!.isNotEmpty)
+              ? club.genre!
+              : 'General',
+          hostName: 'Club Host',
+          bannerUrl: club.coverUrl,
+          description: club.bookTitle.isNotEmpty
+              ? 'Currently reading: ${club.bookTitle}'
+              : 'Join this book club to read and discuss together.',
+          onJoined: () => context.go('/club/${club.id}'),
+        );
+      },
+    );
+  }
+}

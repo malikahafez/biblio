@@ -956,4 +956,43 @@ class AuthFirestoreService {
         .doc(highlightId)
         .delete();
   }
+  //search book clubs by id or invite link
+  Stream streamClubByIdOrInviteCode({
+    String? clubId,
+    String? inviteCode,
+  }) {
+    final trimmedId = (clubId ?? '').trim();
+    final trimmedCode = (inviteCode ?? '').trim().toUpperCase();
+
+    if (trimmedId.isNotEmpty) {
+      return _clubsCol.doc(trimmedId).snapshots().asyncMap((doc) async {
+        if (doc.exists && doc.data() != null) {
+          return BookClubModel.fromSnapshot(doc);
+        }
+        if (trimmedCode.isNotEmpty) {
+          final byCode = await _clubsCol
+              .where('inviteCode', isEqualTo: trimmedCode)
+              .limit(1)
+              .get();
+          if (byCode.docs.isNotEmpty) {
+            return BookClubModel.fromSnapshot(byCode.docs.first);
+          }
+        }
+        return null;
+      });
+    }
+
+    if (trimmedCode.isNotEmpty) {
+      return _clubsCol
+          .where('inviteCode', isEqualTo: trimmedCode)
+          .limit(1)
+          .snapshots()
+          .map((snap) {
+        if (snap.docs.isEmpty) return null;
+        return BookClubModel.fromSnapshot(snap.docs.first);
+      });
+    }
+
+    return Stream.value(null);
+  }
 }

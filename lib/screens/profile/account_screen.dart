@@ -73,10 +73,7 @@ class _AccountScreenState extends State<AccountScreen> {
     return query.docs.isNotEmpty;
   }
 
-  Future _isEmailTakenByOther(
-    String candidate,
-    String currentEmail,
-  ) async {
+  Future _isEmailTakenByOther(String candidate, String currentEmail) async {
     final trimmed = candidate.trim().toLowerCase();
     if (trimmed == currentEmail.trim().toLowerCase()) return false;
     final query = await FirebaseFirestore.instance
@@ -197,8 +194,7 @@ class _AccountScreenState extends State<AccountScreen> {
                               ) ==
                               true) {
                             setModalState(() {
-                              errorMsg =
-                                  'That email is already associated with an account.';
+                              errorMsg = 'That email is already associated with an account.';
                               isSaving = false;
                             });
                             return;
@@ -224,10 +220,10 @@ class _AccountScreenState extends State<AccountScreen> {
                                 .collection('users')
                                 .doc(user.uid)
                                 .update({
-                              'username': nextUsername,
-                              'usernameLower': nextUsername.toLowerCase(),
-                              'email': nextEmail,
-                            });
+                                  'username': nextUsername,
+                                  'usernameLower': nextUsername.toLowerCase(),
+                                  'email': nextEmail,
+                                });
                           }
 
                           widget.onProfileUpdated?.call();
@@ -266,6 +262,184 @@ class _AccountScreenState extends State<AccountScreen> {
     widget.onLogout?.call();
   }
 
+  Future<bool> _reauthenticateWithPasswordDialog(String email) async {
+    final passwordCtrl = TextEditingController();
+    String? dialogError;
+    bool isSubmitting = false;
+
+    final result = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (dialogCtx, setDialogState) => AlertDialog(
+          title: const Text('Confirm Your Password'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'For security, please enter your password again to complete account deletion.',
+                style: TextStyle(fontSize: 13),
+              ),
+              const SizedBox(height: 12),
+              if (dialogError != null) ...[
+                Text(
+                  dialogError!,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Theme.of(dialogCtx).colorScheme.error,
+                  ),
+                ),
+                const SizedBox(height: 8),
+              ],
+              TextField(
+                controller: passwordCtrl,
+                obscureText: true,
+                decoration: const InputDecoration(
+                  labelText: 'Password',
+                  hintText: 'Enter current password',
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: isSubmitting
+                  ? null
+                  : () => Navigator.pop(dialogCtx, false),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: isSubmitting
+                  ? null
+                  : () async {
+                      final pwd = passwordCtrl.text;
+                      if (pwd.isEmpty) {
+                        setDialogState(
+                          () => dialogError = 'Please enter your password.',
+                        );
+                        return;
+                      }
+                      setDialogState(() {
+                        dialogError = null;
+                        isSubmitting = true;
+                      });
+                      try {
+                        final user = FirebaseAuth.instance.currentUser;
+                        final targetEmail = (user?.email ?? email).trim();
+                        if (user == null || targetEmail.isEmpty) {
+                          throw FirebaseAuthException(
+                            code: 'user-not-found',
+                            message: 'No signed-in user found.',
+                          );
+                        }
+                        final credential = EmailAuthProvider.credential(
+                          email: targetEmail,
+                          password: pwd,
+                        );
+                        await user.reauthenticateWithCredential(credential);
+                        if (dialogCtx.mounted) {
+                          Navigator.pop(dialogCtx, true);
+                        }
+                      } on FirebaseAuthException catch (e) {
+                        setDialogState(() {
+                          dialogError =
+                              e.message ??
+                              'Incorrect password. Please try again.';
+                          isSubmitting = false;
+                        });
+                      } catch (_) {
+                        setDialogState(() {
+                          dialogError = 'Could not verify your identity. Please try again.';
+                          isSubmitting = false;
+                        });
+                      }
+                    },
+              child: isSubmitting
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Verify & Delete'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    return result == true;
+  }
+
+  Future _confirmAndDeleteAccount({
+    required AuthFirestoreService authService,
+    required String currentEmail,
+  }) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete Account?'),
+        content: const Text(
+          'This permanently deletes your Biblio account, reading progress, TBR lists, and preferences. This cannot be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: TextButton.styleFrom(foregroundColor: Colors.redAccent),
+            child: const Text('Delete Account'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    final user = FirebaseAuth.instance.currentUser;
+    final uid = user?.uid ?? authService.currentFirebaseUser?.uid ?? '';
+    if (uid.isEmpty || user == null) return;
+
+    try {
+      await authService.deleteUserAccountData(uid);
+      await user.delete();
+
+      if (!mounted) return;
+      widget.onLogout?.call();
+    } on FirebaseAuthException catch (e) {
+      if (e.code == 'requires-recent-login') {
+        final reauthed = await _reauthenticateWithPasswordDialog(currentEmail);
+        if (!reauthed || !mounted) return;
+
+        try {
+          await authService.deleteUserAccountData(uid);
+          await FirebaseAuth.instance.currentUser?.delete();
+          if (!mounted) return;
+          widget.onLogout?.call();
+        } catch (retryErr) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Could not complete account deletion: $retryErr'),
+            ),
+          );
+        }
+      } else {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.message ?? 'Could not delete account.')),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Could not delete account: $e')));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -294,18 +468,17 @@ class _AccountScreenState extends State<AccountScreen> {
         final resolvedFullName = (dbUser?.fullName.isNotEmpty ?? false)
             ? dbUser!.fullName
             : (resolvedUsername.isNotEmpty
-                ? resolvedUsername
-                : widget.fullName);
+                  ? resolvedUsername
+                  : widget.fullName);
         final resolvedEmail = (dbUser?.email.isNotEmpty ?? false)
             ? dbUser!.email
             : (authService.currentFirebaseUser?.email ?? widget.email);
         final resolvedJoinedDate = dbUser != null
             ? _formatDate(dbUser.createdAt)
             : widget.joinedDate;
-        final resolvedAvatarUrl =
-            (dbUser?.profileImageUrl.isNotEmpty ?? false)
-                ? dbUser!.profileImageUrl
-                : widget.avatarUrl;
+        final resolvedAvatarUrl = (dbUser?.profileImageUrl.isNotEmpty ?? false)
+            ? dbUser!.profileImageUrl
+            : widget.avatarUrl;
         final resolvedBadges = dbUser != null
             ? dbUser.badgeNames
             : widget.badgeNames.map((b) => b.toString()).toList();
@@ -354,8 +527,9 @@ class _AccountScreenState extends State<AccountScreen> {
                           children: [
                             Container(
                               height: 52,
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 12),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                              ),
                               color: colors.topBarBackground,
                               alignment: Alignment.centerRight,
                               child: IconButton(
@@ -379,9 +553,9 @@ class _AccountScreenState extends State<AccountScreen> {
                                     return ListTile(
                                       contentPadding:
                                           const EdgeInsets.symmetric(
-                                        horizontal: 20,
-                                        vertical: 6,
-                                      ),
+                                            horizontal: 20,
+                                            vertical: 6,
+                                          ),
                                       title: Text(
                                         'Log out',
                                         style: TextStyle(
@@ -410,10 +584,10 @@ class _AccountScreenState extends State<AccountScreen> {
                                       Navigator.of(context).pop();
                                       ScaffoldMessenger.of(context)
                                           .showSnackBar(
-                                        SnackBar(
-                                          content: Text('Opened $label'),
-                                        ),
-                                      );
+                                            SnackBar(
+                                              content: Text('Opened $label'),
+                                            ),
+                                          );
                                     },
                                   );
                                 },
@@ -427,8 +601,9 @@ class _AccountScreenState extends State<AccountScreen> {
                           children: [
                             Container(
                               height: 52,
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 12),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                              ),
                               color: colors.topBarBackground,
                               child: Row(
                                 mainAxisAlignment: MainAxisAlignment.end,
@@ -497,16 +672,15 @@ class _AccountScreenState extends State<AccountScreen> {
                                                   .toggleTheme(val),
                                             ),
                                             PreferenceOptionItem(
-                                              label:
-                                                  'Hide Spoilers by Default',
+                                              label: 'Hide Spoilers by Default',
                                               value: resolvedHideSpoilers,
                                               onChanged: (val) {
                                                 if (uid.isNotEmpty) {
                                                   authService
                                                       .updateSpoilerPreference(
-                                                    uid,
-                                                    val,
-                                                  );
+                                                        uid,
+                                                        val,
+                                                      );
                                                 }
                                                 widget.onHideSpoilersChanged(
                                                   val,
@@ -526,9 +700,9 @@ class _AccountScreenState extends State<AccountScreen> {
                                                 if (uid.isNotEmpty) {
                                                   authService
                                                       .updatePushNotificationsEnabled(
-                                                    uid,
-                                                    val,
-                                                  );
+                                                        uid,
+                                                        val,
+                                                      );
                                                 }
                                               },
                                             ),

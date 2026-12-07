@@ -57,13 +57,13 @@ void main() async {
   if (currentUser != null) {
     await serialService.syncScheduledDeliveries(currentUser.uid);
   }
-  try {
-    // await serialService.importCatalogFromGutendex(maxBooksToImport: 5);
-    // Fire-and-forget after services are created so UI renders immediately
-    serialService.importCatalogFromGutendex(maxBooksToImport: 5);
-  } catch (e) {
-    debugPrint('[Main] Gutendex initial import skipped due to error: $e');
-  }
+  // try {
+  //   // await serialService.importCatalogFromGutendex(maxBooksToImport: 5);
+  //   // Fire-and-forget after services are created so UI renders immediately
+  //   serialService.importCatalogFromGutendex(maxBooksToImport: 10);
+  // } catch (e) {
+  //   debugPrint('[Main] Gutendex initial import skipped due to error: $e');
+  // }
   runApp(
     MultiProvider(
       providers: [

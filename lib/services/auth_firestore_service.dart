@@ -826,30 +826,22 @@ class AuthFirestoreService {
     final bookRef = _booksCol.doc(bookId);
     final reviewRef = bookRef.collection('reviews').doc();
 
-    await _db.runTransaction((tx) async {
-      final bookSnap = await tx.get(bookRef);
-      final bookData = bookSnap.data() as Map?;
-      final prevCount = (bookData?['ratingCount'] as num?)?.toInt() ?? 0;
-      final prevRating = (bookData?['rating'] as num?)?.toDouble() ?? 0.0;
-
-      final nextCount = prevCount + 1;
-      final nextRating = ((prevRating * prevCount) + safeRating) / nextCount;
-
-      tx.set(reviewRef, {
-        'reviewerId': reviewerId,
-        'reviewerName': reviewerName,
-        'reviewText': reviewText.trim(),
-        'rating': safeRating,
-        'containsSpoiler': containsSpoiler,
-        'reactions': {'like': 0, 'heart': 0, 'wow': 0, 'smile': 0},
-        'createdAt': Timestamp.fromDate(DateTime.now()),
-      });
-
-      tx.set(bookRef, {
-        'rating': nextRating,
-        'ratingCount': nextCount,
-      }, SetOptions(merge: true));
+    final batch = _db.batch();
+    batch.set(reviewRef, {
+      'reviewerId': reviewerId,
+      'reviewerName': reviewerName,
+      'reviewText': reviewText.trim(),
+      'rating': safeRating,
+      'containsSpoiler': containsSpoiler,
+      'reactions': {'like': 0, 'heart': 0, 'wow': 0, 'smile': 0},
+      'createdAt': Timestamp.fromDate(DateTime.now()),
     });
+
+    batch.set(bookRef, {
+      'ratingCount': FieldValue.increment(1),
+    }, SetOptions(merge: true));
+
+    await batch.commit();
   }
 
   Stream streamSharedTbrList({

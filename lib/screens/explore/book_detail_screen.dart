@@ -269,6 +269,7 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
 
     await showDialog(
       context: context,
+      barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (dialogCtx, setDialogState) => AlertDialog(
           title: const Text('Write a Review'),
@@ -279,7 +280,10 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
               children: [
                 Text(
                   'Rating ($selectedRating / 5)',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
                 const SizedBox(height: 6),
                 Row(
@@ -291,8 +295,8 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                       onPressed: isSubmitting
                           ? null
                           : () => setDialogState(
-                              () => selectedRating = starValue,
-                            ),
+                                () => selectedRating = starValue,
+                              ),
                       icon: Icon(
                         active ? Icons.star_rounded : Icons.star_border_rounded,
                         color: active
@@ -315,10 +319,6 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Contains spoilers'),
-                  subtitle: const Text(
-                    'Auto-checked with spoiler detection on submit',
-                    style: TextStyle(fontSize: 11),
-                  ),
                   value: manualSpoiler,
                   onChanged: isSubmitting
                       ? null
@@ -342,16 +342,22 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                       setDialogState(() => isSubmitting = true);
                       try {
                         bool detectedSpoiler = manualSpoiler;
-                        try {
-                          final spoilerService = context
-                              .read<SpoilerDetectionService>();
-                          if (!detectedSpoiler) {
-                            detectedSpoiler = await spoilerService.isSpoiler(
-                              reviewText,
+                        if (!detectedSpoiler) {
+                          try {
+                            final spoilerService =
+                                Provider.of<SpoilerDetectionService>(
+                              context,
+                              listen: false,
                             );
+                            detectedSpoiler = await spoilerService
+                                .isSpoiler(reviewText)
+                                .timeout(
+                                  const Duration(seconds: 3),
+                                  onTimeout: () => false,
+                                );
+                          } catch (_) {
+                            detectedSpoiler = false;
                           }
-                        } catch (_) {
-                          // Keep manualSpoiler if SpoilerDetectionService is not registered
                         }
 
                         await authService.createBookReview(
@@ -378,6 +384,9 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                           );
                         }
                       } catch (e) {
+                        if (dialogCtx.mounted) {
+                          setDialogState(() => isSubmitting = false);
+                        }
                         if (mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
@@ -385,15 +394,22 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                             ),
                           );
                         }
-                        setDialogState(() => isSubmitting = false);
                       }
                     },
-              child: const Text('Post Review'),
+              child: isSubmitting
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Post Review'),
             ),
           ],
         ),
       ),
     );
+
+    textController.dispose();
   }
 
   @override

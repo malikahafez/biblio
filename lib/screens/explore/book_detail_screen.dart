@@ -13,7 +13,6 @@ import '../../widgets/page_top_bar.dart';
 import '../../widgets/review_card.dart';
 import '../../services/spoiler_detection_service.dart';
 
-
 class BookDetailScreen extends StatefulWidget {
   final String bookId;
   final String title;
@@ -278,8 +277,8 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Rating',
+                Text(
+                  'Rating ($selectedRating / 5)',
                   style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
                 ),
                 const SizedBox(height: 6),
@@ -316,6 +315,10 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Contains spoilers'),
+                  subtitle: const Text(
+                    'Auto-checked with spoiler detection on submit',
+                    style: TextStyle(fontSize: 11),
+                  ),
                   value: manualSpoiler,
                   onChanged: isSubmitting
                       ? null
@@ -365,7 +368,13 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                         }
                         if (mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('Review posted!')),
+                            SnackBar(
+                              content: Text(
+                                detectedSpoiler
+                                    ? 'Review posted and flagged for spoilers.'
+                                    : 'Review posted!',
+                              ),
+                            ),
                           );
                         }
                       } catch (e) {
@@ -437,6 +446,21 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                         : ((user?.fullName.isNotEmpty ?? false)
                               ? user!.fullName
                               : 'Reader');
+                    final double avgRating;
+                    if ((dbBook?.ratingCount ?? 0) > 0) {
+                      avgRating = dbBook!.rating;
+                    } else if (allReviews.isNotEmpty) {
+                      final totalStars = allReviews.fold<double>(
+                        0.0,
+                        (sm, item) =>
+                            sm +
+                            (((item as Map)['rating'] as num?)?.toDouble() ??
+                                5.0),
+                      );
+                      avgRating = totalStars / allReviews.length;
+                    } else {
+                      avgRating = 0.0;
+                    }
                     return Scaffold(
                       body: SafeArea(
                         child: Column(
@@ -592,12 +616,33 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                                       mainAxisAlignment:
                                           MainAxisAlignment.spaceBetween,
                                       children: [
-                                        Text(
-                                          'reviews',
-                                          style: TextStyle(
-                                            fontSize: 15,
-                                            color: colors.textMuted,
-                                          ),
+                                        Row(
+                                          children: [
+                                            Text(
+                                              'reviews',
+                                              style: TextStyle(
+                                                fontSize: 15,
+                                                color: colors.textMuted,
+                                              ),
+                                            ),
+                                            if (allReviews.isNotEmpty) ...[
+                                              const SizedBox(width: 10),
+                                              Icon(
+                                                Icons.star_rounded,
+                                                size: 16,
+                                                color: colorScheme.primary,
+                                              ),
+                                              const SizedBox(width: 3),
+                                              Text(
+                                                '${avgRating.toStringAsFixed(1)} (${allReviews.length})',
+                                                style: TextStyle(
+                                                  fontSize: 13,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: colorScheme.onSurface,
+                                                ),
+                                              ),
+                                            ],
+                                          ],
                                         ),
                                         TextButton.icon(
                                           onPressed: () =>

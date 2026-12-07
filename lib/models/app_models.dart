@@ -264,6 +264,7 @@ class BookClubModel {
   final int? maxParticipants;
   final DateTime? deadline;
   final bool isPrivate;
+  final bool isEnded;
   final String? inviteCode;
   final List<String> memberIds;
   final DateTime createdAt;
@@ -279,12 +280,13 @@ class BookClubModel {
     this.maxParticipants,
     this.deadline,
     required this.isPrivate,
+    this.isEnded = false,
     this.inviteCode,
     required this.memberIds,
     required this.createdAt,
   });
 
-  factory BookClubModel.fromMap(String id, Map<String, dynamic> map) {
+  factory BookClubModel.fromMap(String id, Map map) {
     final createdTs = map['createdAt'];
     final deadlineTs = map['deadline'];
     return BookClubModel(
@@ -298,6 +300,7 @@ class BookClubModel {
       maxParticipants: (map['maxParticipants'] as num?)?.toInt(),
       deadline: deadlineTs is Timestamp ? deadlineTs.toDate() : null,
       isPrivate: (map['isPrivate'] as bool?) ?? false,
+      isEnded: (map['isEnded'] as bool?) ?? false,
       inviteCode: map['inviteCode'] as String?,
       memberIds: List<String>.from((map['memberIds'] as List?) ?? const []),
       createdAt: createdTs is Timestamp ? createdTs.toDate() : DateTime.now(),
@@ -305,8 +308,8 @@ class BookClubModel {
   }
 
   factory BookClubModel.fromSnapshot(DocumentSnapshot doc) {
-    final data = doc.data() as Map<String, dynamic>?;
-    return BookClubModel.fromMap(doc.id, data ?? <String, dynamic>{});
+    final data = doc.data() as Map?;
+    return BookClubModel.fromMap(doc.id, data ?? const {});
   }
 
   Map<String, dynamic> toMap() {
@@ -320,6 +323,7 @@ class BookClubModel {
       'maxParticipants': maxParticipants,
       'deadline': deadline != null ? Timestamp.fromDate(deadline!) : null,
       'isPrivate': isPrivate,
+      'isEnded': isEnded,
       'inviteCode': inviteCode,
       'memberIds': memberIds,
       'createdAt': Timestamp.fromDate(createdAt),
@@ -455,4 +459,8 @@ class SerialSubscriptionSchedule {
       'updatedAt': Timestamp.fromDate(DateTime.now()),
     };
   }
+}
+class FreemiumLimits {
+  static const int maxFreeActiveSerials = 3;
+  static const int maxFreeActiveClubs = 2; // Combined hosted + joined active clubs
 }

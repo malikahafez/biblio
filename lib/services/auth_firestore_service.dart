@@ -810,4 +810,60 @@ class AuthFirestoreService {
   }) async {
     await _usersCol.doc(uid).collection('serial_progress').doc(bookId).delete();
   }
+
+  //create book review
+  Future createBookReview({
+    required String bookId,
+    required String reviewerId,
+    required String reviewerName,
+    required String reviewText,
+    required int rating,
+    bool containsSpoiler = false,
+  }) async {
+    final safeRating = rating.clamp(1, 5);
+    final bookRef = _booksCol.doc(bookId);
+    final reviewRef = bookRef.collection('reviews').doc();
+
+    await _db.runTransaction((tx) async {
+      final bookSnap = await tx.get(bookRef);
+      final bookData = bookSnap.data() as Map?;
+      final prevCount = (bookData?['ratingCount'] as num?)?.toInt() ?? 0;
+      final prevRating = (bookData?['rating'] as num?)?.toDouble() ?? 0.0;
+
+      final nextCount = prevCount + 1;
+      final nextRating =
+          ((prevRating * prevCount) + safeRating) / nextCount;
+
+      tx.set(reviewRef, {
+        'reviewerId': reviewerId,
+        'reviewerName': reviewerName,
+        'reviewText': reviewText.trim(),
+        'rating': safeRating,
+        'containsSpoiler': containsSpoiler,
+        'reactions': {'like': 0, 'heart': 0, 'wow': 0, 'smile': 0},
+        'createdAt': Timestamp.fromDate(DateTime.now()),
+      });
+
+      tx.set(bookRef, {
+        'rating': nextRating,
+        'ratingCount': nextCount,
+      }, SetOptions(merge: true));
+    });
+  }
+
+  Stream streamSharedTbrList({
+    required String ownerUid,
+    required String listId,
+  }) {
+    return _usersCol
+        .doc(ownerUid)
+        .collection('tbr_lists')
+        .doc(listId)
+        .snapshots()
+        .map((doc) {
+      if (!doc.exists || doc.data() == null) return null;
+      final data = doc.data() as Map;
+      return {'id': doc.id, ...data};
+    });
+  }
 }

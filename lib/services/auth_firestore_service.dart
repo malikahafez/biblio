@@ -872,7 +872,7 @@ class AuthFirestoreService {
 
   //highlights and notes:
   /// Streams all saved highlights (and attached notes) for a specific book issue.
-  Stream<List>> streamIssueHighlights({
+  Stream<List> streamIssueHighlights({
     required String uid,
     required String bookId,
     required int issueNumber,

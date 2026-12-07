@@ -869,4 +869,91 @@ class AuthFirestoreService {
           return {'id': doc.id, ...data};
         });
   }
+
+  //highlights and notes:
+  /// Streams all saved highlights (and attached notes) for a specific book issue.
+  Stream<List>> streamIssueHighlights({
+    required String uid,
+    required String bookId,
+    required int issueNumber,
+  }) {
+    if (uid.isEmpty || bookId.isEmpty) {
+      return Stream.value(const []);
+    }
+    return _db
+        .collection('users')
+        .doc(uid)
+        .collection('issue_highlights')
+        .where('bookId', isEqualTo: bookId)
+        .where('issueNumber', isEqualTo: issueNumber)
+        .snapshots()
+        .map((snap) {
+      final list = snap.docs.map((doc) {
+        final data = doc.data();
+        return {
+          'id': doc.id,
+          ...data,
+        };
+      }).toList();
+      list.sort(
+        (a, b) => ((a['startOffset'] as num?)?.toInt() ?? 0)
+            .compareTo((b['startOffset'] as num?)?.toInt() ?? 0),
+      );
+      return list;
+    });
+  }
+
+  /// Creates or updates a highlight on a selected text range, with an optional note.
+  Future<void> saveIssueHighlight({
+    required String uid,
+    required String bookId,
+    required int issueNumber,
+    required int startOffset,
+    required int endOffset,
+    required String selectedText,
+    String? noteText,
+    String colorHex = 'FFF59D',
+  }) async {
+    if (uid.isEmpty || bookId.isEmpty) return;
+    final cleanSelected = selectedText.trim();
+    if (cleanSelected.isEmpty || endOffset <= startOffset) return;
+
+    final docId = '${bookId}_issue_${issueNumber}_${startOffset}_$endOffset';
+    final payload = <String, dynamic>{
+      'bookId': bookId,
+      'issueNumber': issueNumber,
+      'startOffset': startOffset,
+      'endOffset': endOffset,
+      'selectedText': cleanSelected,
+      'colorHex': colorHex,
+      'updatedAt': Timestamp.fromDate(DateTime.now()),
+    };
+
+    if (noteText != null && noteText.trim().isNotEmpty) {
+      payload['noteText'] = noteText.trim();
+    } else if (noteText != null) {
+      payload['noteText'] = FieldValue.delete();
+    }
+
+    await _db
+        .collection('users')
+        .doc(uid)
+        .collection('issue_highlights')
+        .doc(docId)
+        .set(payload, SetOptions(merge: true));
+  }
+
+  /// Deletes a highlight (and any note attached to it).
+  Future<void> deleteIssueHighlight({
+    required String uid,
+    required String highlightId,
+  }) async {
+    if (uid.isEmpty || highlightId.isEmpty) return;
+    await _db
+        .collection('users')
+        .doc(uid)
+        .collection('issue_highlights')
+        .doc(highlightId)
+        .delete();
+  }
 }

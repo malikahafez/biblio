@@ -533,6 +533,7 @@ class AuthFirestoreService {
     required String authorName,
     String? replyToAuthor,
     required String commentText,
+    bool containsSpoiler = false,
   }) async {
     final postRef = _clubsCol.doc(clubId).collection('posts').doc(postId);
     final batch = _db.batch();
@@ -543,6 +544,7 @@ class AuthFirestoreService {
       'authorName': authorName,
       'replyToAuthor': replyToAuthor,
       'bodyText': commentText.trim(),
+      'containsSpoiler': containsSpoiler,
       'reactions': {'like': 0, 'heart': 0, 'wow': 0, 'smile': 0},
       'createdAt': Timestamp.fromDate(DateTime.now()),
     });
@@ -831,8 +833,7 @@ class AuthFirestoreService {
       final prevRating = (bookData?['rating'] as num?)?.toDouble() ?? 0.0;
 
       final nextCount = prevCount + 1;
-      final nextRating =
-          ((prevRating * prevCount) + safeRating) / nextCount;
+      final nextRating = ((prevRating * prevCount) + safeRating) / nextCount;
 
       tx.set(reviewRef, {
         'reviewerId': reviewerId,
@@ -861,9 +862,9 @@ class AuthFirestoreService {
         .doc(listId)
         .snapshots()
         .map((doc) {
-      if (!doc.exists || doc.data() == null) return null;
-      final data = doc.data() as Map;
-      return {'id': doc.id, ...data};
-    });
+          if (!doc.exists || doc.data() == null) return null;
+          final data = doc.data() as Map;
+          return {'id': doc.id, ...data};
+        });
   }
 }

@@ -7,6 +7,7 @@ import '../../services/auth_firestore_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/discussion_post_card.dart';
 import '../../widgets/page_top_bar.dart';
+import '../../services/spoiler_detection_service.dart';
 
 class DiscussionFeedScreen extends StatefulWidget {
   final String clubId;
@@ -103,6 +104,10 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
               onPressed: () async {
                 final text = controller.text.trim();
                 if (text.isNotEmpty) {
+                  final spoilerService = context
+                      .read<SpoilerDetectionService>();
+                  final detectedSpoiler =
+                      containsSpoiler || await spoilerService.isSpoiler(text);
                   await authService.createClubPost(
                     clubId: widget.clubId,
                     authorId: uid,

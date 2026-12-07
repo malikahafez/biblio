@@ -11,6 +11,8 @@ import '../../services/serial_importer_and_delivery_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/page_top_bar.dart';
 import '../../widgets/review_card.dart';
+import '../../services/spoiler_detection_service.dart';
+
 
 class BookDetailScreen extends StatefulWidget {
   final String bookId;

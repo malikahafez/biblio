@@ -27,3 +27,19 @@ to test out gorouter deep linking:
 In another terminal run:
 adb shell am start -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d "https://biblio.app/clubs/club_1" com.example.biblio
 adb shell am start -a android.intent.action.VIEW -d "https://biblio.app/reader/s1?issue=3" com.example.biblio
+
+there is a problem with tflite flutter java version compatibility******
+(Execution failed for task ':tflite_flutter:compileDebugKotlin'.
+Running Gradle task 'assembleDebug'...                                
+> Inconsistent JVM Target Compatibility Between Java and Kotlin Tasks)
+configure flutter to use the comatible java version
+get java location
+flutter doctor -v
+flutter config --jdk-dir="C:\Program Files\Android\Android Studio\jbr"
+flutter config --jdk-dir="C:\Program Files\Java\jdk-17"
+build_log.txt 2>&1
+cd android
+.\gradlew.bat --stop
+cd ..
+flutter clean
+flutter pub get

@@ -1,0 +1,20 @@
+Running Gradle task 'assembleDebug'...                          
+Note: C:\Users\malik\AppData\Local\Pub\Cache\hosted\pub.dev\cloud_firestore-7.2.0\android\src\main\java\io\flutter\plugins\firebase\firestore\utils\PipelineStageHandlers.java uses unchecked or unsafe operations.
+Note: Recompile with -Xlint:unchecked for details.
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':tflite_flutter:compileDebugKotlin'.
+> Inconsistent JVM Target Compatibility Between Java and Kotlin Tasks
+    Inconsistent JVM Target Compatibility Between Java and Kotlin Tasks
+      Inconsistent JVM-target compatibility detected for tasks 'compileDebugJavaWithJavac' (11) and 'compileDebugKotlin' (17).
+
+* Try:
+> Consider using JVM Toolchain: https://kotl.in/gradle/jvm/toolchain
+> For more information, see https://kotl.in/gradle/jvm/target-validation
+> Run with --scan to get full insights from a Build Scan (powered by Develocity).
+
+BUILD FAILED in 20s
+Running Gradle task 'assembleDebug'...                             21.1s
+Gradle task assembleDebug failed with exit code 1

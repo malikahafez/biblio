@@ -43,6 +43,16 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
     return '$dd/$mm/${dt.year} $hh:$min';
   }
 
+  Future<bool> _detectSpoiler(String text, {bool manualFlag = false}) async {
+    if (manualFlag) return true;
+    try {
+      final spoilerService = context.read<SpoilerDetectionService>();
+      return await spoilerService.isSpoiler(text);
+    } catch (_) {
+      return false;
+    }
+  }
+
   void _showNewHostPostDialog({
     required bool effectiveIsHost,
     required bool isClubEnded,
@@ -70,11 +80,12 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
 
     final controller = TextEditingController();
     bool containsSpoiler = false;
+    bool isSaving = false;
 
     showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
+        builder: (dialogCtx, setDialogState) => AlertDialog(
           title: const Text('New Discussion Post'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
@@ -82,6 +93,7 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
               TextField(
                 controller: controller,
                 maxLines: 4,
+                enabled: !isSaving,
                 decoration: const InputDecoration(
                   hintText: 'Share a discussion question or prompt...',
                 ),
@@ -91,37 +103,44 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Contains spoilers'),
                 value: containsSpoiler,
-                onChanged: (val) => setDialogState(() => containsSpoiler = val),
+                onChanged: isSaving
+                    ? null
+                    : (val) => setDialogState(() => containsSpoiler = val),
               ),
             ],
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(ctx),
+              onPressed: isSaving ? null : () => Navigator.pop(dialogCtx),
               child: const Text('Cancel'),
             ),
             ElevatedButton(
-              onPressed: () async {
-                final text = controller.text.trim();
-                if (text.isNotEmpty) {
-                  final spoilerService = context
-                      .read<SpoilerDetectionService>();
-                  final detectedSpoiler =
-                      containsSpoiler || await spoilerService.isSpoiler(text);
-                  await authService.createClubPost(
-                    clubId: widget.clubId,
-                    authorId: uid,
-                    authorName: authorName,
-                    authorAvatarUrl: authorAvatarUrl,
-                    bodyText: text,
-                    containsSpoiler: containsSpoiler,
-                  );
-                  widget.onCreatePost?.call(text);
-                  if (ctx.mounted) {
-                    Navigator.pop(ctx);
-                  }
-                }
-              },
+              onPressed: isSaving
+                  ? null
+                  : () async {
+                      final text = controller.text.trim();
+                      if (text.isEmpty) return;
+
+                      setDialogState(() => isSaving = true);
+                      final detectedSpoiler = await _detectSpoiler(
+                        text,
+                        manualFlag: containsSpoiler,
+                      );
+
+                      await authService.createClubPost(
+                        clubId: widget.clubId,
+                        authorId: uid,
+                        authorName: authorName,
+                        authorAvatarUrl: authorAvatarUrl,
+                        bodyText: text,
+                        containsSpoiler: detectedSpoiler,
+                      );
+
+                      widget.onCreatePost?.call(text);
+                      if (dialogCtx.mounted) {
+                        Navigator.pop(dialogCtx);
+                      }
+                    },
               child: const Text('Post'),
             ),
           ],
@@ -148,65 +167,95 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
       );
       return;
     }
+
     final controller = TextEditingController();
+    bool manualSpoiler = false;
+    bool isSending = false;
+
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       builder: (ctx) {
-        return Padding(
-          padding: EdgeInsets.fromLTRB(
-            20,
-            20,
-            20,
-            MediaQuery.of(ctx).viewInsets.bottom + 24,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                replyToAuthor != null
-                    ? 'Reply to @$replyToAuthor'
-                    : 'Add a comment',
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
+        return StatefulBuilder(
+          builder: (sheetCtx, setSheetState) => Padding(
+            padding: EdgeInsets.fromLTRB(
+              20,
+              20,
+              20,
+              MediaQuery.of(sheetCtx).viewInsets.bottom + 24,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  replyToAuthor != null
+                      ? 'Reply to @$replyToAuthor'
+                      : 'Add a comment',
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: controller,
-                autofocus: true,
-                maxLines: 3,
-                decoration: const InputDecoration(
-                  hintText: 'Write your thoughts...',
+                const SizedBox(height: 12),
+                TextField(
+                  controller: controller,
+                  autofocus: true,
+                  maxLines: 3,
+                  enabled: !isSending,
+                  decoration: const InputDecoration(
+                    hintText: 'Write your thoughts...',
+                  ),
                 ),
-              ),
-              const SizedBox(height: 14),
-              Align(
-                alignment: Alignment.centerRight,
-                child: ElevatedButton(
-                  onPressed: () async {
-                    final text = controller.text.trim();
-                    if (text.isNotEmpty) {
-                      await authService.addPostComment(
-                        clubId: widget.clubId,
-                        postId: postId,
-                        authorId: uid,
-                        authorName: authorName,
-                        replyToAuthor: replyToAuthor,
-                        commentText: text,
-                      );
-                      widget.onSubmitComment?.call(postId, text, replyToAuthor);
-                      if (ctx.mounted) {
-                        Navigator.pop(ctx);
-                      }
-                    }
-                  },
-                  child: const Text('Send'),
+                const SizedBox(height: 8),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Contains spoilers'),
+                  value: manualSpoiler,
+                  onChanged: isSending
+                      ? null
+                      : (val) => setSheetState(() => manualSpoiler = val),
                 ),
-              ),
-            ],
+                const SizedBox(height: 10),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: ElevatedButton(
+                    onPressed: isSending
+                        ? null
+                        : () async {
+                            final text = controller.text.trim();
+                            if (text.isEmpty) return;
+
+                            setSheetState(() => isSending = true);
+                            final detectedSpoiler = await _detectSpoiler(
+                              text,
+                              manualFlag: manualSpoiler,
+                            );
+
+                            await authService.addPostComment(
+                              clubId: widget.clubId,
+                              postId: postId,
+                              authorId: uid,
+                              authorName: authorName,
+                              replyToAuthor: replyToAuthor,
+                              commentText: text,
+                              containsSpoiler: detectedSpoiler,
+                            );
+
+                            widget.onSubmitComment?.call(
+                              postId,
+                              text,
+                              replyToAuthor,
+                            );
+                            if (sheetCtx.mounted) {
+                              Navigator.pop(sheetCtx);
+                            }
+                          },
+                    child: const Text('Send'),
+                  ),
+                ),
+              ],
+            ),
           ),
         );
       },
@@ -236,9 +285,8 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
           stream: authService.streamClubDetail(widget.clubId),
           builder: (context, clubSnap) {
             final dbClub = clubSnap.data as BookClubModel?;
-            final effectiveIsHost = dbClub != null
-                ? (dbClub.hostId == uid)
-                : widget.isHost;
+            final effectiveIsHost =
+                dbClub != null ? (dbClub.hostId == uid) : widget.isHost;
             final isClubEnded = dbClub?.isEnded ?? false;
 
             return StreamBuilder(
@@ -250,9 +298,8 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
                 final dbPosts = (postsSnap.data as List?) ?? const [];
                 final bool usingFallback =
                     dbPosts.isEmpty && widget.posts.isNotEmpty;
-                final int postCount = usingFallback
-                    ? widget.posts.length
-                    : dbPosts.length;
+                final int postCount =
+                    usingFallback ? widget.posts.length : dbPosts.length;
 
                 return Scaffold(
                   body: SafeArea(
@@ -316,9 +363,8 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
                             itemBuilder: (context, index) {
                               if (index == postCount) {
                                 return Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 12,
-                                  ),
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 12),
                                   child: Column(
                                     children: [
                                       if (postCount == 0)
@@ -370,23 +416,27 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
                                   final rawComments =
                                       (commentsSnap.data as List?) ?? const [];
 
-                                  final formattedReplies = rawComments.map((
-                                    item,
-                                  ) {
+                                  final formattedReplies = rawComments.map((item) {
                                     final c = item as Map;
                                     final createdAt = c['createdAt'];
-                                    final formattedDate = createdAt is Timestamp
-                                        ? _formatDateTime(createdAt.toDate())
-                                        : '';
+                                    final formattedDate =
+                                        createdAt is Timestamp
+                                            ? _formatDateTime(
+                                                createdAt.toDate(),
+                                              )
+                                            : '';
                                     return {
                                       'id': (c['id'] as String?) ?? '',
                                       'authorName':
                                           (c['authorName'] as String?) ??
-                                          'Member',
+                                              'Member',
                                       'replyToAuthor':
                                           c['replyToAuthor'] as String?,
                                       'bodyText':
                                           (c['bodyText'] as String?) ?? '',
+                                      'containsSpoiler':
+                                          (c['containsSpoiler'] as bool?) ??
+                                              false,
                                       'formattedDate': formattedDate,
                                       'reactions':
                                           (c['reactions'] as Map?) ?? const {},
@@ -397,9 +447,8 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
                                     postId: post.id,
                                     authorName: post.authorName,
                                     authorAvatarUrl: post.authorAvatarUrl,
-                                    formattedDate: _formatDateTime(
-                                      post.createdAt,
-                                    ),
+                                    formattedDate:
+                                        _formatDateTime(post.createdAt),
                                     bodyText: post.bodyText,
                                     containsSpoiler: post.containsSpoiler,
                                     hideSpoilerByDefault: hideSpoilersByDefault,
@@ -423,13 +472,13 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
                                     },
                                     onReply: (replyToAuthor) =>
                                         _showCommentSheet(
-                                          postId: post.id,
-                                          replyToAuthor: replyToAuthor,
-                                          authService: authService,
-                                          uid: uid,
-                                          authorName: currentUsername,
-                                          isClubEnded: isClubEnded,
-                                        ),
+                                      isClubEnded: isClubEnded,
+                                      postId: post.id,
+                                      replyToAuthor: replyToAuthor,
+                                      authService: authService,
+                                      uid: uid,
+                                      authorName: currentUsername,
+                                    ),
                                   );
                                 },
                               );

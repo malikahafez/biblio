@@ -1,11 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:tflite_flutter/tflite_flutter.dart';
 
 class SpoilerDetectionService {
-  Interpreter? _interpreter;
+  Uint8List? _modelBytes;
   Map _vocab = const {};
   int _maxLen = 128;
   bool _isLoaded = false;
@@ -26,8 +27,10 @@ class SpoilerDetectionService {
         (k, v) => MapEntry(k.toString(), (v as num).toInt()),
       );
 
-      _interpreter = await Interpreter.fromAsset(
-        'assets/ml/spoiler_model.tflite',
+      final byteData = await rootBundle.load('assets/ml/spoiler_model.tflite');
+      _modelBytes = byteData.buffer.asUint8List(
+        byteData.offsetInBytes,
+        byteData.lengthInBytes,
       );
       _isLoaded = true;
     } catch (_) {
@@ -50,29 +53,44 @@ class SpoilerDetectionService {
     return ids;
   }
 
+  /// Runs TFLite inference on a separate background isolate so the UI never freezes.
+  static double _runTfliteInIsolate(Map payload) {
+    final modelBytes = payload['modelBytes'] as Uint8List;
+    final encodedRow = payload['encodedRow'] as List;
+
+    Interpreter? interpreter;
+    try {
+      final options = InterpreterOptions()..threads = 2;
+      interpreter = Interpreter.fromBuffer(modelBytes, options: options);
+      final input = [encodedRow];
+      final output = [
+        [0.0],
+      ];
+      interpreter.run(input, output);
+      return (output[0][0] as num).toDouble().clamp(0.0, 1.0);
+    } catch (_) {
+      return -1.0;
+    } finally {
+      interpreter?.close();
+    }
+  }
+
   Future<double> predictSpoilerProbability(String text) async {
     final cleaned = text.trim();
     if (cleaned.isEmpty) return 0.0;
-
-    // Allow the UI loading spinner to paint before running model setup/inference
-    await Future.delayed(const Duration(milliseconds: 16));
 
     if (!_isLoaded && !_initFailed) {
       await initialize();
     }
 
-    if (_isLoaded && _interpreter != null) {
-      try {
-        final encodedRow = _encodeText(cleaned);
-        final input = [encodedRow];
-        final output = [
-          [0.0],
-        ];
-        _interpreter!.run(input, output);
-        final prob = (output[0][0] as num).toDouble().clamp(0.0, 1.0);
+    if (_isLoaded && _modelBytes != null) {
+      final encodedRow = _encodeText(cleaned);
+      final prob = await compute(_runTfliteInIsolate, {
+        'modelBytes': _modelBytes!,
+        'encodedRow': encodedRow,
+      });
+      if (prob >= 0.0) {
         return prob;
-      } catch (_) {
-        // Fall through to HTTP API if TFLite inference fails
       }
     }
 
@@ -97,7 +115,7 @@ class SpoilerDetectionService {
               .clamp(0.0, 1.0);
         }
       } catch (_) {
-        // Ignore network/timeout failure and return 0.0
+        // Ignore network/timeout failure
       }
     }
 
@@ -107,7 +125,7 @@ class SpoilerDetectionService {
   Future<bool> isSpoiler(String text, {double threshold = 0.55}) async {
     try {
       final prob = await predictSpoilerProbability(text)
-          .timeout(const Duration(seconds: 4), onTimeout: () => 0.0);
+          .timeout(const Duration(seconds: 3), onTimeout: () => 0.0);
       return prob >= threshold;
     } catch (_) {
       return false;
@@ -115,8 +133,7 @@ class SpoilerDetectionService {
   }
 
   void dispose() {
-    _interpreter?.close();
-    _interpreter = null;
+    _modelBytes = null;
     _isLoaded = false;
   }
 }

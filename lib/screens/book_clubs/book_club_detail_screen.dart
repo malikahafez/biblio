@@ -113,7 +113,7 @@ class BookClubDetailScreen extends StatelessWidget {
               const SizedBox(height: 12),
               TextField(
                 controller: controller,
-                autofocus: true,
+                // autofocus: true,
                 maxLines: 3,
                 enabled: !isSending,
                 decoration: const InputDecoration(

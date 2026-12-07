@@ -28,7 +28,8 @@ class _LoginScreenState extends State<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
   final _identifierController = TextEditingController();
   final _passwordController = TextEditingController();
-
+  final _identifierFocus = FocusNode();
+  final _passwordFocus = FocusNode();
   bool _isLoading = false;
   bool _obscurePassword = true;
   String? _errorMessage;
@@ -37,6 +38,8 @@ class _LoginScreenState extends State<LoginScreen> {
   void dispose() {
     _identifierController.dispose();
     _passwordController.dispose();
+    _identifierFocus.dispose();
+    _passwordFocus.dispose();
     super.dispose();
   }
 
@@ -95,102 +98,128 @@ class _LoginScreenState extends State<LoginScreen> {
 
     return Scaffold(
       body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: Form(
-                key: _formKey,
-                child: Column(
-                  children: [
-                    AuthHeader(
-                      title: 'Login',
-                      subtitlePrefix: "Don't have an account? ",
-                      subtitleActionText: 'Sign up here',
-                      onSubtitleTap: widget.onNavigateToSignUp,
-                    ),
-                    const SizedBox(height: 36),
-                    ErrorBanner(message: _errorMessage),
-                    LabeledTextField(
-                      label: 'Email/Username',
-                      hintText: 'hello@reallygreatsite.com',
-                      controller: _identifierController,
-                      keyboardType: TextInputType.emailAddress,
-                      validator: (val) {
-                        if (val == null || val.trim().isEmpty) {
-                          return 'Please enter your email or username';
-                        }
-                        return null;
-                      },
-                    ),
-                    const SizedBox(height: 22),
-                    LabeledTextField(
-                      label: 'Password',
-                      hintText: '••••••',
-                      controller: _passwordController,
-                      obscureText: _obscurePassword,
-                      suffixIcon: IconButton(
-                        icon: Icon(
-                          _obscurePassword
-                              ? Icons.visibility_off
-                              : Icons.visibility,
-                          color: muted,
-                        ),
-                        onPressed: () => setState(
-                          () => _obscurePassword = !_obscurePassword,
-                        ),
-                      ),
-                      validator: (val) {
-                        if (val == null || val.isEmpty) {
-                          return 'Please enter your password';
-                        }
-                        return null;
-                      },
-                    ),
-                    const SizedBox(height: 64),
-                    PrimaryButton(
-                      text: 'Log in',
-                      isLoading: _isLoading,
-                      onPressed: _handleLogin,
-                    ),
-                    if (kDebugMode)
-                      TextButton.icon(
-                        onPressed: () async {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text(
-                                'Seeding test accounts & Firestore data...',
-                              ),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            return SingleChildScrollView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  minHeight: (constraints.maxHeight - 48).clamp(
+                    0.0,
+                    double.infinity,
+                  ),
+                ),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 420),
+                    child: FocusTraversalGroup(
+                      child: Form(
+                        key: _formKey,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            AuthHeader(
+                              title: 'Login',
+                              subtitlePrefix: "Don't have an account? ",
+                              subtitleActionText: 'Sign up here',
+                              onSubtitleTap: widget.onNavigateToSignUp,
                             ),
-                          );
-                          try {
-                            await DatabaseSeederService().seedAllTestData();
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text(
-                                    'Seeded! Login with premium@biblio.app or free@biblio.app (Biblio123!)',
-                                  ),
+                            const SizedBox(height: 36),
+                            ErrorBanner(message: _errorMessage),
+                            LabeledTextField(
+                              label: 'Email/Username',
+                              hintText: 'hello@reallygreatsite.com',
+                              controller: _identifierController,
+                              keyboardType: TextInputType.emailAddress,
+
+                              validator: (val) {
+                                if (val == null || val.trim().isEmpty) {
+                                  return 'Please enter your email or username';
+                                }
+                                return null;
+                              },
+                            ),
+                            const SizedBox(height: 22),
+                            LabeledTextField(
+                              label: 'Password',
+                              hintText: '••••••',
+                              controller: _passwordController,
+                              obscureText: _obscurePassword,
+                              suffixIcon: IconButton(
+                                icon: Icon(
+                                  _obscurePassword
+                                      ? Icons.visibility_off
+                                      : Icons.visibility,
+                                  color: muted,
                                 ),
-                              );
-                            }
-                          } catch (e) {
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(content: Text('Seeding failed: $e')),
-                              );
-                            }
-                          }
-                        },
-                        icon: const Icon(Icons.dataset_outlined, size: 18),
-                        label: const Text('Seed Test Data (Debug)'),
+                                onPressed: () => setState(
+                                  () => _obscurePassword = !_obscurePassword,
+                                ),
+                              ),
+                              validator: (val) {
+                                if (val == null || val.isEmpty) {
+                                  return 'Please enter your password';
+                                }
+                                return null;
+                              },
+                            ),
+                            const SizedBox(height: 64),
+                            PrimaryButton(
+                              text: 'Log in',
+                              isLoading: _isLoading,
+                              onPressed: _handleLogin,
+                            ),
+                            if (kDebugMode)
+                              TextButton.icon(
+                                onPressed: () async {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text(
+                                        'Seeding test accounts & Firestore data...',
+                                      ),
+                                    ),
+                                  );
+                                  try {
+                                    await DatabaseSeederService()
+                                        .seedAllTestData();
+                                    if (context.mounted) {
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
+                                            const SnackBar(
+                                              content: Text(
+                                                'Seeded! Login with premium@biblio.app or free@biblio.app (Biblio123!)',
+                                              ),
+                                            ),
+                                          );
+                                    }
+                                  } catch (e) {
+                                    if (context.mounted) {
+                                      ScaffoldMessenger.of(
+                                        context,
+                                      ).showSnackBar(
+                                        SnackBar(
+                                          content: Text('Seeding failed: $e'),
+                                        ),
+                                      );
+                                    }
+                                  }
+                                },
+                                icon: const Icon(
+                                  Icons.dataset_outlined,
+                                  size: 18,
+                                ),
+                                label: const Text('Seed Test Data (Debug)'),
+                              ),
+                          ],
+                        ),
                       ),
-                  ],
+                    ),
+                  ),
                 ),
               ),
-            ),
-          ),
+            );
+          },
         ),
       ),
     );

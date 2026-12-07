@@ -31,14 +31,17 @@ import '../services/serial_importer_and_delivery_service.dart';
 import '../widgets/monthly_issues_chart.dart';
 import '../utils/share_links.dart';
 import '../screens/library/shared_tbr_screen.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
 class GoRouterRefreshStream extends ChangeNotifier {
-  GoRouterRefreshStream(Stream stream) {
-    notifyListeners();
-    _subscription = stream.asBroadcastStream().listen((_) => notifyListeners());
-  }
+  late final StreamSubscription<dynamic> _subscription;
 
-  late final StreamSubscription _subscription;
+  GoRouterRefreshStream(Stream<User?> stream) {
+    _subscription = stream
+        .map((user) => user?.uid)
+        .distinct()
+        .listen((_) => notifyListeners());
+  }
 
   @override
   void dispose() {

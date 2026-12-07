@@ -200,7 +200,7 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
                 const SizedBox(height: 12),
                 TextField(
                   controller: controller,
-                  autofocus: true,
+                  // autofocus: true,
                   maxLines: 3,
                   enabled: !isSending,
                   decoration: const InputDecoration(

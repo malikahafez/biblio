@@ -11,6 +11,7 @@ import 'services/serial_cache_service.dart';
 import 'services/serial_importer_and_delivery_service.dart';
 import 'router/app_router.dart';
 import 'services/auth_firestore_service.dart';
+import 'services/spoiler_detection_service.dart';
 import 'theme/app_theme.dart';
 
 // import 'screens/auth/login_screen.dart';
@@ -70,6 +71,10 @@ void main() async {
         Provider<AuthFirestoreService>.value(value: authService),
         Provider<SerialImporterAndDeliveryService>.value(value: serialService),
         Provider<SerialCacheService>(create: (_) => SerialCacheService()),
+        Provider<SpoilerDetectionService>(
+          create: (_) => SpoilerDetectionService()..initialize(),
+          dispose: (_, service) => service.dispose(),
+        ),
       ],
       child: const MyApp(),
     ),

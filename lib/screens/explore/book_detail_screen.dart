@@ -62,9 +62,8 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
   void _shareBookLink() {
     final link = 'https://biblio.app/book/${widget.bookId}';
     Clipboard.setData(ClipboardData(text: link));
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Book link copied: $link')),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text('Book link copied: $link')));
   }
 
   String _formatReviewDate(dynamic rawCreatedAt, dynamic fallbackDate) {
@@ -93,6 +92,28 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
 
     setState(() => _isSubscribing = true);
     try {
+      final authService = context.read<AuthFirestoreService>();
+      final allowed = await authService.canSubscribeToMoreSerials(uid);
+      if (!allowed) {
+        if (mounted) {
+          showDialog(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              title: const Text('Serial Limit Reached'),
+              content: const Text(
+                'Free accounts can subscribe to up to ${FreemiumLimits.maxFreeActiveSerials} active serials simultaneously. Complete or remove a serial, or upgrade to Premium for unlimited subscriptions.',
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Close'),
+                ),
+              ],
+            ),
+          );
+        }
+        return;
+      }
       final serialService = context.read<SerialImporterAndDeliveryService>();
       await serialService.subscribeToSerial(
         uid: uid,
@@ -114,9 +135,8 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not subscribe: $e')),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Could not subscribe: $e')));
       }
     } finally {
       if (mounted) setState(() => _isSubscribing = false);
@@ -164,9 +184,11 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                           final listId = (list['id'] as String?) ?? '';
                           final listName =
                               (list['name'] as String?) ?? 'Untitled List';
-                          final bookIds = (list['bookIds'] as List?) ?? const [];
-                          final alreadyInList =
-                              bookIds.map((e) => e.toString()).contains(widget.bookId);
+                          final bookIds =
+                              (list['bookIds'] as List?) ?? const [];
+                          final alreadyInList = bookIds
+                              .map((e) => e.toString())
+                              .contains(widget.bookId);
 
                           return ListTile(
                             contentPadding: EdgeInsets.zero,
@@ -249,8 +271,10 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
 
             final displayTitle = dbBook?.title ?? widget.title;
             final displayAuthor = dbBook?.author ?? widget.author;
-            final displayReleaseYear = dbBook?.releaseYear ?? widget.releaseYear;
-            final displayTotalIssues = dbBook?.totalIssues ?? widget.totalIssues;
+            final displayReleaseYear =
+                dbBook?.releaseYear ?? widget.releaseYear;
+            final displayTotalIssues =
+                dbBook?.totalIssues ?? widget.totalIssues;
             final displaySummary = dbBook?.summary ?? widget.summary;
             final displayCoverUrl = dbBook?.coverUrl ?? widget.coverUrl;
 
@@ -297,23 +321,27 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                                           CrossAxisAlignment.start,
                                       children: [
                                         ClipRRect(
-                                          borderRadius:
-                                              BorderRadius.circular(10),
+                                          borderRadius: BorderRadius.circular(
+                                            10,
+                                          ),
                                           child: Container(
                                             width: 198,
                                             height: 264,
                                             color: colors.surfaceCard,
-                                            child: (displayCoverUrl != null &&
+                                            child:
+                                                (displayCoverUrl != null &&
                                                     displayCoverUrl.isNotEmpty)
                                                 ? Image.network(
                                                     displayCoverUrl,
                                                     fit: BoxFit.cover,
                                                     errorBuilder: (_, _, _) =>
                                                         Icon(
-                                                      Icons.menu_book_rounded,
-                                                      size: 42,
-                                                      color: colors.textMuted,
-                                                    ),
+                                                          Icons
+                                                              .menu_book_rounded,
+                                                          size: 42,
+                                                          color:
+                                                              colors.textMuted,
+                                                        ),
                                                   )
                                                 : Icon(
                                                     Icons.menu_book_rounded,
@@ -361,11 +389,11 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                                                 child: PrimaryButton(
                                                   onPressed: () =>
                                                       _handleSubscribePressed(
-                                                    currentlySubscribed:
-                                                        effectiveSubscribed,
-                                                    isPremiumUser:
-                                                        isPremiumUser,
-                                                  ),
+                                                        currentlySubscribed:
+                                                            effectiveSubscribed,
+                                                        isPremiumUser:
+                                                            isPremiumUser,
+                                                      ),
                                                   isLoading: _isSubscribing,
                                                   text: effectiveSubscribed
                                                       ? 'Subscribed'
@@ -378,26 +406,25 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                                                 child: OutlinedButton.icon(
                                                   onPressed: () =>
                                                       _handleAddToTbrPressed(
-                                                    authService,
-                                                    uid,
-                                                  ),
+                                                        authService,
+                                                        uid,
+                                                      ),
                                                   icon: const Icon(
                                                     Icons.bookmark_border,
                                                     size: 18,
                                                   ),
                                                   label: const Text('TBR'),
-                                                  style:
-                                                      OutlinedButton.styleFrom(
+                                                  style: OutlinedButton.styleFrom(
                                                     backgroundColor:
                                                         colors.surfaceCard,
                                                     foregroundColor:
                                                         colors.textMuted,
                                                     side: BorderSide.none,
-                                                    shape:
-                                                        RoundedRectangleBorder(
+                                                    shape: RoundedRectangleBorder(
                                                       borderRadius:
                                                           BorderRadius.circular(
-                                                              8),
+                                                            8,
+                                                          ),
                                                     ),
                                                   ),
                                                 ),
@@ -430,7 +457,8 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                                     if (visibleReviews.isEmpty)
                                       Padding(
                                         padding: const EdgeInsets.symmetric(
-                                            vertical: 12),
+                                          vertical: 12,
+                                        ),
                                         child: Text(
                                           'No reviews yet for this book.',
                                           style: TextStyle(
@@ -440,14 +468,15 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                                         ),
                                       )
                                     else
-                                      ...List.generate(visibleReviews.length,
-                                          (idx) {
+                                      ...List.generate(visibleReviews.length, (
+                                        idx,
+                                      ) {
                                         final rev = visibleReviews[idx] as Map;
                                         final reviewId =
                                             (rev['id'] as String?) ?? '';
                                         final rawReactions =
                                             (rev['reactions'] as Map?) ??
-                                                const {};
+                                            const {};
                                         final reactions = rawReactions.map(
                                           (k, v) => MapEntry(
                                             k.toString(),
@@ -457,25 +486,27 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
 
                                         return ReviewCard(
                                           reviewerName:
-                                              (rev['reviewerName'] as String?) ??
-                                                  (rev['name'] as String?) ??
-                                                  'Reader',
+                                              (rev['reviewerName']
+                                                  as String?) ??
+                                              (rev['name'] as String?) ??
+                                              'Reader',
                                           formattedDate: _formatReviewDate(
                                             rev['createdAt'],
                                             rev['date'],
                                           ),
                                           reviewText:
                                               (rev['reviewText'] as String?) ??
-                                                  (rev['text'] as String?) ??
-                                                  '',
-                                          rating: (rev['rating'] as num?)
+                                              (rev['text'] as String?) ??
+                                              '',
+                                          rating:
+                                              (rev['rating'] as num?)
                                                   ?.toInt() ??
                                               5,
                                           containsSpoiler:
                                               (rev['containsSpoiler']
-                                                      as bool?) ??
-                                                  (rev['spoiler'] as bool?) ??
-                                                  false,
+                                                  as bool?) ??
+                                              (rev['spoiler'] as bool?) ??
+                                              false,
                                           hideSpoilerByDefault:
                                               effectiveHideSpoilers,
                                           reactions: reactions,
@@ -495,7 +526,8 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                                       Center(
                                         child: TextButton.icon(
                                           onPressed: () => setState(
-                                              () => _showAllReviews = true),
+                                            () => _showAllReviews = true,
+                                          ),
                                           icon: Icon(
                                             Icons.keyboard_arrow_down,
                                             color: colors.textMuted,
@@ -503,7 +535,8 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                                           label: Text(
                                             'view more',
                                             style: TextStyle(
-                                                color: colors.textMuted),
+                                              color: colors.textMuted,
+                                            ),
                                           ),
                                         ),
                                       ),

@@ -517,11 +517,70 @@ class AuthFirestoreService {
         }, SetOptions(merge: true));
   }
 
+  //freemium stuff:
+  Future<bool> isUserPremium(String uid) async {
+    if (uid.isEmpty) return false;
+    final doc = await _usersCol.doc(uid).get();
+    final data = doc.data() as Map?;
+    return (data?['subscriptionStatus'] as String?) == 'premium';
+  }
+
+  Future<bool> canSubscribeToMoreSerials(String uid) async {
+    if (uid.isEmpty) return false;
+    if (await isUserPremium(uid)) return true;
+
+    final snap = await _usersCol.doc(uid).collection('serial_progress').get();
+    final activeCount = snap.docs.where((doc) {
+      final data = doc.data();
+      final status = (data['status'] as String?) ?? 'subscribed';
+      return status != 'completed';
+    }).length;
+
+    return activeCount < FreemiumLimits.maxFreeActiveSerials;
+  }
+
   //join book club
   Future joinBookClub({required String uid, required String clubId}) async {
     await _clubsCol.doc(clubId).set({
       'memberIds': FieldValue.arrayUnion([uid]),
     }, SetOptions(merge: true));
+  }
+
+  //book club functions:
+  Future<bool> canJoinOrCreateClub(String uid) async {
+    if (uid.isEmpty) return false;
+    if (await isUserPremium(uid)) return true;
+
+    final snap = await _clubsCol.where('memberIds', arrayContains: uid).get();
+    final activeClubsCount = snap.docs.where((doc) {
+      final data = doc.data();
+      return (data['isEnded'] as bool?) != true;
+    }).length;
+
+    return activeClubsCount < FreemiumLimits.maxFreeActiveClubs;
+  }
+
+  Future endBookClub(String clubId) async {
+    await _clubsCol.doc(clubId).set({
+      'isEnded': true,
+      'endedAt': Timestamp.fromDate(DateTime.now()),
+    }, SetOptions(merge: true));
+  }
+
+  Future deleteBookClub(String clubId) async {
+    final clubRef = _clubsCol.doc(clubId);
+    final postsSnap = await clubRef.collection('posts').get();
+
+    final batch = _db.batch();
+    for (final postDoc in postsSnap.docs) {
+      final commentsSnap = await postDoc.reference.collection('comments').get();
+      for (final commentDoc in commentsSnap.docs) {
+        batch.delete(commentDoc.reference);
+      }
+      batch.delete(postDoc.reference);
+    }
+    batch.delete(clubRef);
+    await batch.commit();
   }
 
   //reading mode:

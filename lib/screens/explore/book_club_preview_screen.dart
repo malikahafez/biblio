@@ -42,9 +42,8 @@ class _BookClubPreviewScreenState extends State<BookClubPreviewScreen> {
   void _shareClubLink() {
     final link = 'https://biblio.app/club/${widget.clubId}';
     Clipboard.setData(ClipboardData(text: link));
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Book club link copied: $link')),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text('Book club link copied: $link')));
   }
 
   Future _handleJoin({
@@ -60,22 +59,40 @@ class _BookClubPreviewScreenState extends State<BookClubPreviewScreen> {
 
     setState(() => _isJoining = true);
     try {
+      final canJoin = await authService.canJoinOrCreateClub(uid);
+      if (!canJoin) {
+        if (!mounted) return;
+        showDialog(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Book Club Limit Reached'),
+            content: const Text(
+              'Free accounts can join or host up to ${FreemiumLimits.maxFreeActiveClubs} active book clubs at once. Leave or end an active club, or upgrade to Premium for unlimited clubs.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Close'),
+              ),
+            ],
+          ),
+        );
+        return;
+      }
       await authService.joinBookClub(uid: uid, clubId: widget.clubId);
       if (!mounted) return;
       setState(() {
         _isJoining = false;
         _hasJoined = true;
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Joined book club!')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Joined book club!')));
       widget.onJoined?.call();
     } catch (e) {
       if (!mounted) return;
       setState(() => _isJoining = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not join club: $e')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Could not join club: $e')));
     }
   }
 
@@ -97,7 +114,8 @@ class _BookClubPreviewScreenState extends State<BookClubPreviewScreen> {
         final resolvedMemberCount = dbClub != null
             ? dbClub.memberIds.length
             : widget.memberCount;
-        final resolvedGenre = (dbClub?.genre != null && dbClub!.genre!.isNotEmpty)
+        final resolvedGenre =
+            (dbClub?.genre != null && dbClub!.genre!.isNotEmpty)
             ? dbClub.genre!
             : widget.genre;
         final hostId = dbClub?.hostId ?? '';
@@ -120,12 +138,12 @@ class _BookClubPreviewScreenState extends State<BookClubPreviewScreen> {
             final resolvedHostName = (hostUser?.username.isNotEmpty ?? false)
                 ? hostUser!.username
                 : ((hostUser?.fullName.isNotEmpty ?? false)
-                    ? hostUser!.fullName
-                    : widget.hostName);
+                      ? hostUser!.fullName
+                      : widget.hostName);
             final resolvedHostAvatar =
                 (hostUser?.profileImageUrl.isNotEmpty ?? false)
-                    ? hostUser!.profileImageUrl
-                    : widget.hostAvatarUrl;
+                ? hostUser!.profileImageUrl
+                : widget.hostAvatarUrl;
 
             return StreamBuilder(
               stream: authService.streamBooks(),
@@ -138,8 +156,8 @@ class _BookClubPreviewScreenState extends State<BookClubPreviewScreen> {
                     ? matchedBooks.first as BookModel
                     : null;
 
-                final resolvedBannerUrl = (dbClub?.coverUrl != null &&
-                        dbClub!.coverUrl!.isNotEmpty)
+                final resolvedBannerUrl =
+                    (dbClub?.coverUrl != null && dbClub!.coverUrl!.isNotEmpty)
                     ? dbClub.coverUrl
                     : (dbBook?.coverUrl ?? widget.bannerUrl);
 
@@ -215,12 +233,13 @@ class _BookClubPreviewScreenState extends State<BookClubPreviewScreen> {
                                       radius: 22,
                                       backgroundColor: colorScheme.primary
                                           .withValues(alpha: 0.2),
-                                      backgroundImage: (resolvedHostAvatar !=
-                                                  null &&
+                                      backgroundImage:
+                                          (resolvedHostAvatar != null &&
                                               resolvedHostAvatar.isNotEmpty)
                                           ? NetworkImage(resolvedHostAvatar)
                                           : null,
-                                      child: (resolvedHostAvatar == null ||
+                                      child:
+                                          (resolvedHostAvatar == null ||
                                               resolvedHostAvatar.isEmpty)
                                           ? Icon(
                                               Icons.person,
@@ -263,7 +282,8 @@ class _BookClubPreviewScreenState extends State<BookClubPreviewScreen> {
                                     height: 175,
                                     width: double.infinity,
                                     color: colors.surfaceCard,
-                                    child: (resolvedBannerUrl != null &&
+                                    child:
+                                        (resolvedBannerUrl != null &&
                                             resolvedBannerUrl.isNotEmpty)
                                         ? Image.network(
                                             resolvedBannerUrl,
@@ -299,10 +319,10 @@ class _BookClubPreviewScreenState extends State<BookClubPreviewScreen> {
                                     onPressed: _isJoining
                                         ? null
                                         : () => _handleJoin(
-                                              authService: authService,
-                                              uid: uid,
-                                              alreadyJoined: effectiveJoined,
-                                            ),
+                                            authService: authService,
+                                            uid: uid,
+                                            alreadyJoined: effectiveJoined,
+                                          ),
                                     child: _isJoining
                                         ? SizedBox(
                                             width: 18,

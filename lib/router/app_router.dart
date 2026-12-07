@@ -29,6 +29,8 @@ import '../models/serial_issue_model.dart';
 import '../services/serial_cache_service.dart';
 import '../services/serial_importer_and_delivery_service.dart';
 import '../widgets/monthly_issues_chart.dart';
+import '../utils/share_links.dart';
+import '../screens/library/shared_tbr_screen.dart';
 
 class GoRouterRefreshStream extends ChangeNotifier {
   GoRouterRefreshStream(Stream stream) {
@@ -130,24 +132,33 @@ class AppRouter {
                 stream: authService.streamBooks(),
                 builder: (context, booksSnap) {
                   final books = (booksSnap.data as List?) ?? const [];
-                  final matched = books.where((b) => (b as BookModel).id == bookId).toList();
-                  final book = matched.isNotEmpty ? matched.first as BookModel : null;
+                  final matched = books
+                      .where((b) => (b as BookModel).id == bookId)
+                      .toList();
+                  final book = matched.isNotEmpty
+                      ? matched.first as BookModel
+                      : null;
                   final totalIssues = (book?.totalIssues ?? 1).clamp(1, 9999);
                   final clampedIssue = issueParam.clamp(1, totalIssues);
 
                   return StreamBuilder(
                     stream: serialService.streamSchedule(uid, bookId),
                     builder: (context, schedSnap) {
-                      final schedule = schedSnap.data as SerialSubscriptionSchedule?;
+                      final schedule =
+                          schedSnap.data as SerialSubscriptionSchedule?;
                       final isPaused = schedule?.status == 'paused';
-                      final highestDownloaded = schedule?.highestDownloadedIssue ?? 1;
+                      final highestDownloaded =
+                          schedule?.highestDownloadedIssue ?? 1;
 
                       // Strict offline check: only read from local Hive cache if downloaded
-                      final cachedIssue = cacheService.getCachedIssue(bookId, clampedIssue);
+                      final cachedIssue = cacheService.getCachedIssue(
+                        bookId,
+                        clampedIssue,
+                      );
                       final contentToDisplay = cachedIssue != null
                           ? cachedIssue.content
                           : 'Issue $clampedIssue has not been downloaded yet.\n\n'
-                            'Issues are delivered on your schedule and cached locally once downloaded.';
+                                'Issues are delivered on your schedule and cached locally once downloaded.';
 
                       return ReadingModeScreen(
                         // bookId: bookId,
@@ -158,7 +169,8 @@ class AppRouter {
                         isPremiumUser: isPremium,
                         isPaused: isPaused,
                         intervalHours: schedule?.intervalHours ?? 24,
-                        preferredDeliveryHour: schedule?.preferredDeliveryHour ?? 9,
+                        preferredDeliveryHour:
+                            schedule?.preferredDeliveryHour ?? 9,
                         issueContent: contentToDisplay,
                         onNavigateToIssue: (targetIssue) =>
                             context.go('/reader/$bookId?issue=$targetIssue'),
@@ -169,17 +181,21 @@ class AppRouter {
                             isPaused: pauseValue,
                           );
                         },
-                        onSaveCustomSchedule: (intervalHours, preferredHour) async {
-                          await serialService.updateCustomSchedule(
+                        onSaveCustomSchedule:
+                            (intervalHours, preferredHour) async {
+                              await serialService.updateCustomSchedule(
+                                uid: uid,
+                                bookId: bookId,
+                                isPremiumUser: isPremium,
+                                intervalHours: intervalHours,
+                                preferredDeliveryHour: preferredHour,
+                              );
+                            },
+                        onDeleteSerial: () async {
+                          await serialService.deleteSerial(
                             uid: uid,
                             bookId: bookId,
-                            isPremiumUser: isPremium,
-                            intervalHours: intervalHours,
-                            preferredDeliveryHour: preferredHour,
                           );
-                        },
-                        onDeleteSerial: () async {
-                          await serialService.deleteSerial(uid: uid, bookId: bookId);
                           if (context.mounted) {
                             context.go('/read');
                           }
@@ -190,6 +206,25 @@ class AppRouter {
                 },
               );
             },
+          );
+        },
+      ),
+      GoRoute(
+        path: '/tbr',
+        builder: (context, state) {
+          final parsed = BiblioShareLinks.parseTbrUri(state.uri);
+          final ownerUid =
+              parsed?['uid']?.toString() ??
+              state.uri.queryParameters['uid'] ??
+              '';
+          final listId =
+              parsed?['listId']?.toString() ??
+              state.uri.queryParameters['listId'] ??
+              '';
+          return SharedTbrScreen(
+            ownerUid: ownerUid,
+            listId: listId,
+            onOpenBook: (bookId) => context.push('/explore/book/$bookId'),
           );
         },
       ),
@@ -300,12 +335,12 @@ class AppRouter {
                             context.push('/explore/book/$bookId'),
                         onOpenClubPreview: (clubId) =>
                             context.push('/explore/club/$clubId'),
-                        onOpenCollection: (categoryTitle, isBookClub) {}
-                            // ScaffoldMessenger.of(context).showSnackBar(
-                            //   SnackBar(
-                            //     content: Text('Collection: $categoryTitle'),
-                            //   ),
-                            // ),
+                        onOpenCollection: (categoryTitle, isBookClub) {},
+                        // ScaffoldMessenger.of(context).showSnackBar(
+                        //   SnackBar(
+                        //     content: Text('Collection: $categoryTitle'),
+                        //   ),
+                        // ),
                       );
                     },
                   );
@@ -446,47 +481,62 @@ class AppRouter {
                         stream: authService.streamUserProfile(uid),
                         builder: (context, userSnap) {
                           final user = userSnap.data as AppUser?;
-                          final isPremium = user?.subscriptionStatus == 'premium';
+                          final isPremium =
+                              user?.subscriptionStatus == 'premium';
 
                           return StreamBuilder(
                             stream: authService.streamBooks(),
                             builder: (context, booksSnap) {
-                              final books = (booksSnap.data as List?) ?? const [];
+                              final books =
+                                  (booksSnap.data as List?) ?? const [];
                               final matched = books
                                   .where((b) => (b as BookModel).id == bookId)
                                   .toList();
-                              final book =
-                                  matched.isNotEmpty ? matched.first as BookModel : null;
+                              final book = matched.isNotEmpty
+                                  ? matched.first as BookModel
+                                  : null;
                               final totalIssues = book?.totalIssues ?? 1;
 
                               return StreamBuilder(
-                                stream: authService.streamUserSerialProgress(uid),
+                                stream: authService.streamUserSerialProgress(
+                                  uid,
+                                ),
                                 builder: (context, progSnap) {
-                                  final progList = (progSnap.data as List?) ?? const [];
+                                  final progList =
+                                      (progSnap.data as List?) ?? const [];
                                   final matchedProg = progList
-                                      .where((p) => (p as SerialProgressModel).bookId == bookId)
+                                      .where(
+                                        (p) =>
+                                            (p as SerialProgressModel).bookId ==
+                                            bookId,
+                                      )
                                       .toList();
                                   final prog = matchedProg.isNotEmpty
                                       ? matchedProg.first as SerialProgressModel
                                       : null;
 
-                                  final downloadedNums =
-                                      cacheService.getDownloadedIssueNumbers(bookId);
+                                  final downloadedNums = cacheService
+                                      .getDownloadedIssueNumbers(bookId);
 
-                                  final issueItems = List.generate(totalIssues, (idx) {
-                                    final issueNum = idx + 1;
-                                    final isDownloaded = downloadedNums.contains(issueNum);
-                                    final isCompleted =
-                                        prog != null && issueNum < prog.currentIssue;
-                                    return SerialIssueItem(
-                                      issueNumber: issueNum,
-                                      title: isDownloaded
-                                          ? 'Issue $issueNum (Downloaded)'
-                                          : 'Issue $issueNum (Scheduled)',
-                                      progress: isCompleted ? 1.0 : 0.0,
-                                      isCompleted: isCompleted,
-                                    );
-                                  });
+                                  final issueItems = List.generate(
+                                    totalIssues,
+                                    (idx) {
+                                      final issueNum = idx + 1;
+                                      final isDownloaded = downloadedNums
+                                          .contains(issueNum);
+                                      final isCompleted =
+                                          prog != null &&
+                                          issueNum < prog.currentIssue;
+                                      return SerialIssueItem(
+                                        issueNumber: issueNum,
+                                        title: isDownloaded
+                                            ? 'Issue $issueNum (Downloaded)'
+                                            : 'Issue $issueNum (Scheduled)',
+                                        progress: isCompleted ? 1.0 : 0.0,
+                                        isCompleted: isCompleted,
+                                      );
+                                    },
+                                  );
 
                                   return SerialDetailScreen(
                                     bookId: bookId,
@@ -496,12 +546,14 @@ class AppRouter {
                                     overallProgress: prog?.progress ?? 0.0,
                                     isPremiumUser: isPremium,
                                     isPaused: prog?.isPaused ?? false,
-                                    highestDownloadedIssue: downloadedNums.isNotEmpty
+                                    highestDownloadedIssue:
+                                        downloadedNums.isNotEmpty
                                         ? (downloadedNums.last as int)
                                         : 1,
                                     issues: issueItems,
-                                    onOpenIssue: (issueNum) =>
-                                        context.push('/reader/$bookId?issue=$issueNum'),
+                                    onOpenIssue: (issueNum) => context.push(
+                                      '/reader/$bookId?issue=$issueNum',
+                                    ),
                                     onDeleteSerial: () async {
                                       await serialService.deleteSerial(
                                         uid: uid,

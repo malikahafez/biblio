@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../theme/app_theme.dart';
 
 class DiscussionPostCard extends StatefulWidget {
@@ -38,8 +39,10 @@ class DiscussionPostCard extends StatefulWidget {
 }
 
 class _DiscussionPostCardState extends State<DiscussionPostCard> {
-  late bool _spoilerRevealed = !widget.containsSpoiler || !widget.hideSpoilerByDefault;
+  late bool _spoilerRevealed =
+      !widget.containsSpoiler || !widget.hideSpoilerByDefault;
   bool _showReplies = false;
+  final Set _revealedReplyIds = {};
 
   @override
   void didUpdateWidget(covariant DiscussionPostCard oldWidget) {
@@ -72,11 +75,13 @@ class _DiscussionPostCardState extends State<DiscussionPostCard> {
               CircleAvatar(
                 radius: 18,
                 backgroundColor: colorScheme.surfaceContainerHighest,
-                backgroundImage: (widget.authorAvatarUrl != null &&
+                backgroundImage:
+                    (widget.authorAvatarUrl != null &&
                         widget.authorAvatarUrl!.isNotEmpty)
                     ? NetworkImage(widget.authorAvatarUrl!)
                     : null,
-                child: (widget.authorAvatarUrl == null ||
+                child:
+                    (widget.authorAvatarUrl == null ||
                         widget.authorAvatarUrl!.isEmpty)
                     ? Icon(Icons.person, size: 18, color: colorScheme.primary)
                     : null,
@@ -96,10 +101,7 @@ class _DiscussionPostCardState extends State<DiscussionPostCard> {
                     ),
                     Text(
                       widget.formattedDate,
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: colors.textMuted,
-                      ),
+                      style: TextStyle(fontSize: 11, color: colors.textMuted),
                     ),
                   ],
                 ),
@@ -168,7 +170,10 @@ class _DiscussionPostCardState extends State<DiscussionPostCard> {
                 onTap: () => setState(() => _showReplies = !_showReplies),
                 borderRadius: BorderRadius.circular(8),
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 4,
+                  ),
                   child: Row(
                     children: [
                       Icon(
@@ -181,10 +186,7 @@ class _DiscussionPostCardState extends State<DiscussionPostCard> {
                       const SizedBox(width: 4),
                       Text(
                         '$effectiveCommentCount',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: colors.textMuted,
-                        ),
+                        style: TextStyle(fontSize: 12, color: colors.textMuted),
                       ),
                       Icon(
                         _showReplies
@@ -236,6 +238,12 @@ class _DiscussionPostCardState extends State<DiscussionPostCard> {
                 final replyTo = reply['replyToAuthor'] as String?;
                 final text = (reply['bodyText'] as String?) ?? '';
                 final dateStr = (reply['formattedDate'] as String?) ?? '';
+                final replyHasSpoiler =
+                    (reply['containsSpoiler'] as bool?) ?? false;
+                final hideReply =
+                    replyHasSpoiler &&
+                    widget.hideSpoilerByDefault &&
+                    !_revealedReplyIds.contains(commentId);
                 final rawReacts = (reply['reactions'] as Map?) ?? const {};
                 final likeCount = (rawReacts['like'] as num?)?.toInt() ?? 0;
 
@@ -255,9 +263,7 @@ class _DiscussionPostCardState extends State<DiscussionPostCard> {
                         children: [
                           Expanded(
                             child: Text(
-                              replyTo != null
-                                  ? '$author -> @$replyTo'
-                                  : author,
+                              replyTo != null ? '$author -> @$replyTo' : author,
                               style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w600,
@@ -275,13 +281,38 @@ class _DiscussionPostCardState extends State<DiscussionPostCard> {
                         ],
                       ),
                       const SizedBox(height: 4),
-                      Text(
-                        text,
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: colorScheme.onSurface,
+                      if (hideReply)
+                        InkWell(
+                          onTap: () =>
+                              setState(() => _revealedReplyIds.add(commentId)),
+                          child: Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(
+                              vertical: 6,
+                              horizontal: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: colors.surfaceCard,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              'Contains spoilers — tap to reveal',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontStyle: FontStyle.italic,
+                                color: colors.textMuted,
+                              ),
+                            ),
+                          ),
+                        )
+                      else
+                        Text(
+                          text,
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: colorScheme.onSurface,
+                          ),
                         ),
-                      ),
                       const SizedBox(height: 6),
                       Row(
                         children: [

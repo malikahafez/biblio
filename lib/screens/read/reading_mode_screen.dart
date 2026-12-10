@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+
 import '../../models/app_models.dart';
 import '../../services/auth_firestore_service.dart';
 import '../../theme/app_theme.dart';
@@ -21,7 +22,7 @@ class ReadingModeScreen extends StatefulWidget {
   final Function(int targetIssue) onNavigateToIssue;
   final ValueChanged? onTogglePause;
   final Future Function(int intervalHours, int preferredHour)?
-      onSaveCustomSchedule;
+  onSaveCustomSchedule;
   final Future Function()? onDeleteSerial;
 
   const ReadingModeScreen({
@@ -61,6 +62,7 @@ class _ReadingModeScreenState extends State<ReadingModeScreen> {
 
   late int _activeIssueNumber = widget.currentIssue;
   int? _lastSyncedIssue;
+  int? _lastSyncedTotalIssues;
 
   TextSelection _currentSelection = const TextSelection.collapsed(offset: -1);
   final List<TapGestureRecognizer> _spanRecognizers = [];
@@ -131,8 +133,10 @@ class _ReadingModeScreenState extends State<ReadingModeScreen> {
     if (_trackedProgressBookId != resolvedBookId ||
         _singleProgressStream == null) {
       _trackedProgressBookId = resolvedBookId;
-      _singleProgressStream =
-          _authService.streamSingleSerialProgress(_uid, resolvedBookId);
+      _singleProgressStream = _authService.streamSingleSerialProgress(
+        _uid,
+        resolvedBookId,
+      );
     }
     return _singleProgressStream!;
   }
@@ -146,16 +150,15 @@ class _ReadingModeScreenState extends State<ReadingModeScreen> {
         _issueContentStream == null) {
       _trackedContentBookId = resolvedBookId;
       _trackedContentIssue = issueNumber;
-      _issueContentStream =
-          _authService.streamBookIssueContent(resolvedBookId, issueNumber);
+      _issueContentStream = _authService.streamBookIssueContent(
+        resolvedBookId,
+        issueNumber,
+      );
     }
     return _issueContentStream!;
   }
 
-  Stream<List> _getHighlightsStream(
-    String? resolvedBookId,
-    int issueNumber,
-  ) {
+  Stream<List> _getHighlightsStream(String? resolvedBookId, int issueNumber) {
     if (_uid.isEmpty || resolvedBookId == null || resolvedBookId.isEmpty) {
       return Stream.value(const []);
     }
@@ -225,8 +228,12 @@ class _ReadingModeScreenState extends State<ReadingModeScreen> {
     if (_uid.isEmpty || resolvedBookId == null || resolvedBookId.isEmpty) {
       return;
     }
-    if (_lastSyncedIssue == issueNumber) return;
+    if (_lastSyncedIssue == issueNumber &&
+        _lastSyncedTotalIssues == totalIssues) {
+      return;
+    }
     _lastSyncedIssue = issueNumber;
+    _lastSyncedTotalIssues = totalIssues;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _authService.updateIssueReadingProgress(
         uid: _uid,
@@ -281,9 +288,8 @@ class _ReadingModeScreenState extends State<ReadingModeScreen> {
       setState(() {
         _currentSelection = const TextSelection.collapsed(offset: -1);
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Passage highlighted.')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Passage highlighted.')));
     }
   }
 
@@ -333,10 +339,7 @@ class _ReadingModeScreenState extends State<ReadingModeScreen> {
                     color: Colors.amber.withValues(alpha: 0.18),
                     borderRadius: BorderRadius.circular(8),
                     border: Border(
-                      left: BorderSide(
-                        color: Colors.amber.shade700,
-                        width: 3,
-                      ),
+                      left: BorderSide(color: Colors.amber.shade700, width: 3),
                     ),
                   ),
                   child: Text(
@@ -403,8 +406,9 @@ class _ReadingModeScreenState extends State<ReadingModeScreen> {
                         );
                         if (mounted) {
                           setState(() {
-                            _currentSelection =
-                                const TextSelection.collapsed(offset: -1);
+                            _currentSelection = const TextSelection.collapsed(
+                              offset: -1,
+                            );
                           });
                         }
                         if (dialogCtx.mounted) {
@@ -573,20 +577,17 @@ class _ReadingModeScreenState extends State<ReadingModeScreen> {
 
       if (start > cursor) {
         children.add(
-          TextSpan(
-            text: content.substring(cursor, start),
-            style: baseStyle,
-          ),
+          TextSpan(text: content.substring(cursor, start), style: baseStyle),
         );
       }
 
       final hasNote = ((h['noteText'] as String?) ?? '').trim().isNotEmpty;
       final recognizer = TapGestureRecognizer()
         ..onTap = () => _openHighlightInspector(
-              resolvedBookId: resolvedBookId,
-              fullText: content,
-              highlight: h,
-            );
+          resolvedBookId: resolvedBookId,
+          fullText: content,
+          highlight: h,
+        );
       _spanRecognizers.add(recognizer);
 
       children.add(
@@ -608,12 +609,7 @@ class _ReadingModeScreenState extends State<ReadingModeScreen> {
     }
 
     if (cursor < content.length) {
-      children.add(
-        TextSpan(
-          text: content.substring(cursor),
-          style: baseStyle,
-        ),
-      );
+      children.add(TextSpan(text: content.substring(cursor), style: baseStyle));
     }
 
     return TextSpan(children: children, style: baseStyle);
@@ -662,8 +658,10 @@ class _ReadingModeScreenState extends State<ReadingModeScreen> {
                   children: [
                     const Text(
                       'Reader Settings',
-                      style:
-                          TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                     const SizedBox(height: 14),
                     const Text('Theme'),
@@ -709,7 +707,9 @@ class _ReadingModeScreenState extends State<ReadingModeScreen> {
                               setModalState(
                                 () => sheetFontFamily = 'CustomFont',
                               );
-                              setState(() => _overrideFontFamily = 'CustomFont');
+                              setState(
+                                () => _overrideFontFamily = 'CustomFont',
+                              );
                               persistPrefs();
                             },
                           ),
@@ -849,19 +849,24 @@ class _ReadingModeScreenState extends State<ReadingModeScreen> {
           stream: _readerPrefsStream,
           builder: (context, prefsSnap) {
             final prefs = (prefsSnap.data as Map?) ?? const {};
-            final readerTheme = _overrideReaderTheme ??
+            final readerTheme =
+                _overrideReaderTheme ??
                 (prefs['theme'] as String?) ??
                 _readerThemeDefault;
-            final fontFamily = _overrideFontFamily ??
+            final fontFamily =
+                _overrideFontFamily ??
                 (prefs['fontFamily'] as String?) ??
                 'Sans';
-            final fontSize = _overrideFontSize ??
+            final fontSize =
+                _overrideFontSize ??
                 (prefs['fontSize'] as num?)?.toDouble() ??
                 16.0;
-            final lineHeight = _overrideLineHeight ??
+            final lineHeight =
+                _overrideLineHeight ??
                 (prefs['lineHeight'] as num?)?.toDouble() ??
                 1.5;
-            final horizontalMargin = _overrideHorizontalMargin ??
+            final horizontalMargin =
+                _overrideHorizontalMargin ??
                 (prefs['horizontalMargin'] as num?)?.toDouble() ??
                 28.0;
 
@@ -894,26 +899,34 @@ class _ReadingModeScreenState extends State<ReadingModeScreen> {
                 final resolvedBookId = matchedBook?.id ?? widget.bookId;
                 final resolvedBookTitle =
                     (matchedBook?.title.isNotEmpty ?? false)
-                        ? matchedBook!.title
-                        : widget.bookTitle;
+                    ? matchedBook!.title
+                    : widget.bookTitle;
                 final resolvedTotalIssues =
                     (matchedBook != null && matchedBook.totalIssues > 0)
-                        ? matchedBook.totalIssues
-                        : widget.totalIssues;
-
+                    ? matchedBook.totalIssues
+                    : widget.totalIssues;
                 return StreamBuilder(
                   stream: _getProgressStream(resolvedBookId),
                   builder: (context, progSnap) {
                     final dbProg = progSnap.data as SerialProgressModel?;
                     final unlockedCount = dbProg?.unlockedIssuesCount ?? 1;
-                    final hasNextAvailable = widget.hasNextIssueAvailable ||
+                    final hasNextAvailable =
+                        widget.hasNextIssueAvailable ||
                         (_activeIssueNumber < unlockedCount);
 
-                    _syncProgressIfNeeded(
-                      resolvedBookId: resolvedBookId,
-                      issueNumber: _activeIssueNumber,
-                      totalIssues: resolvedTotalIssues,
-                    );
+                    if (booksSnap.hasData &&
+                        progSnap.connectionState != ConnectionState.waiting &&
+                        matchedBook != null &&
+                        matchedBook.totalIssues > 0 &&
+                        (dbProg == null ||
+                            _activeIssueNumber > dbProg.currentIssue ||
+                            dbProg.totalIssues != resolvedTotalIssues)) {
+                      _syncProgressIfNeeded(
+                        resolvedBookId: resolvedBookId,
+                        issueNumber: _activeIssueNumber,
+                        totalIssues: resolvedTotalIssues,
+                      );
+                    }
 
                     return StreamBuilder(
                       stream: _getIssueContentStream(
@@ -924,10 +937,10 @@ class _ReadingModeScreenState extends State<ReadingModeScreen> {
                         final dbIssue = issueSnap.data as SerialIssueModel?;
                         final resolvedContent =
                             (dbIssue?.content.isNotEmpty ?? false)
-                                ? dbIssue!.content
-                                : (widget.issueContent.isNotEmpty
-                                    ? widget.issueContent
-                                    : 'Loading issue content...');
+                            ? dbIssue!.content
+                            : (widget.issueContent.isNotEmpty
+                                  ? widget.issueContent
+                                  : 'Loading issue content...');
 
                         return StreamBuilder<List>(
                           stream: _getHighlightsStream(
@@ -935,8 +948,7 @@ class _ReadingModeScreenState extends State<ReadingModeScreen> {
                             _activeIssueNumber,
                           ),
                           builder: (context, highlightsSnap) {
-                            final highlights =
-                                highlightsSnap.data ?? const [];
+                            final highlights = highlightsSnap.data ?? const [];
 
                             final Color bgColor = switch (readerTheme) {
                               'sepia' => const Color(0xFFF6EFE0),
@@ -952,11 +964,11 @@ class _ReadingModeScreenState extends State<ReadingModeScreen> {
 
                             final String? resolvedFontFamily =
                                 switch (fontFamily) {
-                              'Serif' => 'serif',
-                              'Monospace' => 'monospace',
-                              'CustomFont' => 'CustomFont',
-                              _ => null,
-                            };
+                                  'Serif' => 'serif',
+                                  'Monospace' => 'monospace',
+                                  'CustomFont' => 'CustomFont',
+                                  _ => null,
+                                };
 
                             final baseTextStyle = TextStyle(
                               fontFamily: resolvedFontFamily,
@@ -979,16 +991,17 @@ class _ReadingModeScreenState extends State<ReadingModeScreen> {
                                   child: Column(
                                     children: [
                                       AnimatedSize(
-                                        duration:
-                                            const Duration(milliseconds: 220),
+                                        duration: const Duration(
+                                          milliseconds: 220,
+                                        ),
                                         curve: Curves.easeInOut,
                                         child: _showChrome
                                             ? Container(
                                                 height: 58,
                                                 padding:
                                                     const EdgeInsets.symmetric(
-                                                  horizontal: 10,
-                                                ),
+                                                      horizontal: 10,
+                                                    ),
                                                 color: colors.topBarBackground,
                                                 child: Row(
                                                   mainAxisAlignment:
@@ -1005,8 +1018,8 @@ class _ReadingModeScreenState extends State<ReadingModeScreen> {
                                                       ),
                                                       onPressed: () =>
                                                           _handleExitReader(
-                                                        resolvedBookId,
-                                                      ),
+                                                            resolvedBookId,
+                                                          ),
                                                     ),
                                                     Expanded(
                                                       child: Column(
@@ -1049,23 +1062,23 @@ class _ReadingModeScreenState extends State<ReadingModeScreen> {
                                                       ),
                                                       onPressed: () =>
                                                           _openReaderSettingsSheet(
-                                                        resolvedBookId:
-                                                            resolvedBookId,
-                                                        fullText:
-                                                            resolvedContent,
-                                                        effectivePremium:
-                                                            effectivePremium,
-                                                        currentTheme:
-                                                            readerTheme,
-                                                        currentFontFamily:
-                                                            fontFamily,
-                                                        currentFontSize:
-                                                            fontSize,
-                                                        currentLineHeight:
-                                                            lineHeight,
-                                                        currentHorizontalMargin:
-                                                            horizontalMargin,
-                                                      ),
+                                                            resolvedBookId:
+                                                                resolvedBookId,
+                                                            fullText:
+                                                                resolvedContent,
+                                                            effectivePremium:
+                                                                effectivePremium,
+                                                            currentTheme:
+                                                                readerTheme,
+                                                            currentFontFamily:
+                                                                fontFamily,
+                                                            currentFontSize:
+                                                                fontSize,
+                                                            currentLineHeight:
+                                                                lineHeight,
+                                                            currentHorizontalMargin:
+                                                                horizontalMargin,
+                                                          ),
                                                     ),
                                                   ],
                                                 ),
@@ -1100,17 +1113,17 @@ class _ReadingModeScreenState extends State<ReadingModeScreen> {
                                               ),
                                               onSelectionChanged:
                                                   (selection, _) {
-                                                _currentSelection = selection;
-                                              },
-                                              contextMenuBuilder: (
-                                                menuContext,
-                                                editableTextState,
-                                              ) {
+                                                    _currentSelection =
+                                                        selection;
+                                                  },
+                                              contextMenuBuilder: (menuContext, editableTextState) {
                                                 final buttonItems =
-                                                    List<ContextMenuButtonItem>.from(
-                                                  editableTextState
-                                                      .contextMenuButtonItems,
-                                                );
+                                                    List<
+                                                      ContextMenuButtonItem
+                                                    >.from(
+                                                      editableTextState
+                                                          .contextMenuButtonItems,
+                                                    );
 
                                                 if (effectivePremium) {
                                                   final capturedSel =
@@ -1119,8 +1132,7 @@ class _ReadingModeScreenState extends State<ReadingModeScreen> {
                                                     ContextMenuButtonItem(
                                                       label: 'Highlight',
                                                       onPressed: () {
-                                                        ContextMenuController
-                                                            .removeAny();
+                                                        ContextMenuController.removeAny();
                                                         _highlightSelection(
                                                           resolvedBookId:
                                                               resolvedBookId,
@@ -1134,8 +1146,7 @@ class _ReadingModeScreenState extends State<ReadingModeScreen> {
                                                     ContextMenuButtonItem(
                                                       label: 'Add Note',
                                                       onPressed: () {
-                                                        ContextMenuController
-                                                            .removeAny();
+                                                        ContextMenuController.removeAny();
                                                         _showAddNoteDialog(
                                                           resolvedBookId:
                                                               resolvedBookId,
@@ -1149,8 +1160,7 @@ class _ReadingModeScreenState extends State<ReadingModeScreen> {
                                                   ]);
                                                 }
 
-                                                return AdaptiveTextSelectionToolbar
-                                                    .buttonItems(
+                                                return AdaptiveTextSelectionToolbar.buttonItems(
                                                   anchors: editableTextState
                                                       .contextMenuAnchors,
                                                   buttonItems: buttonItems,
@@ -1169,16 +1179,17 @@ class _ReadingModeScreenState extends State<ReadingModeScreen> {
                                         ),
                                       ),
                                       AnimatedSize(
-                                        duration:
-                                            const Duration(milliseconds: 220),
+                                        duration: const Duration(
+                                          milliseconds: 220,
+                                        ),
                                         curve: Curves.easeInOut,
                                         child: _showChrome
                                             ? Padding(
                                                 padding:
                                                     const EdgeInsets.symmetric(
-                                                  horizontal: 24,
-                                                  vertical: 8,
-                                                ),
+                                                      horizontal: 24,
+                                                      vertical: 8,
+                                                    ),
                                                 child: Row(
                                                   mainAxisAlignment:
                                                       MainAxisAlignment
@@ -1187,9 +1198,9 @@ class _ReadingModeScreenState extends State<ReadingModeScreen> {
                                                     TextButton.icon(
                                                       onPressed: canGoPrev
                                                           ? () => _goToIssue(
-                                                                _activeIssueNumber -
-                                                                    1,
-                                                              )
+                                                              _activeIssueNumber -
+                                                                  1,
+                                                            )
                                                           : null,
                                                       icon: const Icon(
                                                         Icons.chevron_left,
@@ -1200,24 +1211,24 @@ class _ReadingModeScreenState extends State<ReadingModeScreen> {
                                                       ),
                                                       style:
                                                           TextButton.styleFrom(
-                                                        foregroundColor:
-                                                            colors.textMuted,
-                                                      ),
+                                                            foregroundColor:
+                                                                colors
+                                                                    .textMuted,
+                                                          ),
                                                     ),
                                                     TextButton.icon(
                                                       onPressed:
                                                           _activeIssueNumber <
-                                                                  resolvedTotalIssues
-                                                              ? () =>
-                                                                  _handleNextIssue(
-                                                                    totalIssues:
-                                                                        resolvedTotalIssues,
-                                                                    hasNextAvailable:
-                                                                        hasNextAvailable,
-                                                                    effectivePremium:
-                                                                        effectivePremium,
-                                                                  )
-                                                              : null,
+                                                              resolvedTotalIssues
+                                                          ? () => _handleNextIssue(
+                                                              totalIssues:
+                                                                  resolvedTotalIssues,
+                                                              hasNextAvailable:
+                                                                  hasNextAvailable,
+                                                              effectivePremium:
+                                                                  effectivePremium,
+                                                            )
+                                                          : null,
                                                       icon: Icon(
                                                         (!hasNextAvailable &&
                                                                 !effectivePremium &&
@@ -1225,7 +1236,7 @@ class _ReadingModeScreenState extends State<ReadingModeScreen> {
                                                                     resolvedTotalIssues)
                                                             ? Icons.lock_outline
                                                             : Icons
-                                                                .chevron_right,
+                                                                  .chevron_right,
                                                         size: 18,
                                                       ),
                                                       iconAlignment:
@@ -1235,9 +1246,10 @@ class _ReadingModeScreenState extends State<ReadingModeScreen> {
                                                       ),
                                                       style:
                                                           TextButton.styleFrom(
-                                                        foregroundColor:
-                                                            colors.textMuted,
-                                                      ),
+                                                            foregroundColor:
+                                                                colors
+                                                                    .textMuted,
+                                                          ),
                                                     ),
                                                   ],
                                                 ),
@@ -1252,8 +1264,9 @@ class _ReadingModeScreenState extends State<ReadingModeScreen> {
                                           14,
                                         ),
                                         child: ClipRRect(
-                                          borderRadius:
-                                              BorderRadius.circular(3),
+                                          borderRadius: BorderRadius.circular(
+                                            3,
+                                          ),
                                           child: LinearProgressIndicator(
                                             value: _scrollProgress,
                                             minHeight: 5,

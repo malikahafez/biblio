@@ -13,6 +13,7 @@ import 'router/app_router.dart';
 import 'services/auth_firestore_service.dart';
 import 'services/spoiler_detection_service.dart';
 import 'theme/app_theme.dart';
+import 'services/google_drive_media_service.dart';
 
 // import 'screens/auth/login_screen.dart';
 // import 'screens/auth/signup_screen.dart';
@@ -74,6 +75,9 @@ void main() async {
         Provider<SpoilerDetectionService>(
           create: (_) => SpoilerDetectionService()..initialize(),
           dispose: (_, service) => service.dispose(),
+        ),
+        Provider<GoogleDriveMediaService>(
+          create: (_) => GoogleDriveMediaService(),
         ),
       ],
       child: const MyApp(),

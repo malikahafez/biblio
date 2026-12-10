@@ -113,10 +113,13 @@ class ClubInviteResolverScreen extends StatelessWidget {
             bookCoverUrl: club.coverUrl,
             readingProgress: 0.0,
             onOpenSettings: () => context.push('/clubs/${club.id}/settings'),
-            onOpenReader: () => context.push('/read/${club.bookId}'),
+            onOpenReader: () {
+              if (club.bookId.isEmpty) return;
+              context.push('/reader/${club.bookId}?issue=1');
+            },
             onSeeAllDiscussions: () =>
                 context.push('/clubs/${club.id}/discussions'),
-            onStartReply: (_) {},
+            onStartReply: (_) => context.push('/clubs/${club.id}/discussions'),
           );
         }
 

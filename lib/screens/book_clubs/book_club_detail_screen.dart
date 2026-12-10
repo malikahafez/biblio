@@ -1,6 +1,8 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+
 import '../../models/app_models.dart';
 import '../../services/auth_firestore_service.dart';
 import '../../services/spoiler_detection_service.dart';
@@ -45,7 +47,6 @@ class BookClubDetailScreen extends StatefulWidget {
 
 class _BookClubDetailScreenState extends State<BookClubDetailScreen> {
   bool _streamsInitialized = false;
-
   late final AuthFirestoreService _authService;
   late final String _uid;
   late final Stream _userProfileStream;
@@ -53,6 +54,7 @@ class _BookClubDetailScreenState extends State<BookClubDetailScreen> {
   late final Stream _booksStream;
   late final Stream _userProgressStream;
   late final Stream _latestPostStream;
+  late final Stream _usersStream;
   final Map<String, Stream> _commentStreams = {};
 
   @override
@@ -67,6 +69,7 @@ class _BookClubDetailScreenState extends State<BookClubDetailScreen> {
       _booksStream = _authService.streamBooks();
       _userProgressStream = _authService.streamUserSerialProgress(_uid);
       _latestPostStream = _authService.streamClubPosts(widget.clubId, limit: 1);
+      _usersStream = _authService.streamUsersList();
     }
   }
 
@@ -77,6 +80,16 @@ class _BookClubDetailScreenState extends State<BookClubDetailScreen> {
     );
   }
 
+  void _handleBackFromClubDetail() {
+    if (context.canPop()) {
+      context.pop();
+    } else if (Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    } else {
+      context.go('/clubs');
+    }
+  }
+
   String _formatPostDate(DateTime dt) {
     final dd = dt.day.toString().padLeft(2, '0');
     final mm = dt.month.toString().padLeft(2, '0');
@@ -85,10 +98,7 @@ class _BookClubDetailScreenState extends State<BookClubDetailScreen> {
     return '$dd/$mm/${dt.year} $hh:$min';
   }
 
-  Future<bool> _detectSpoiler(
-    String text, {
-    bool manualFlag = false,
-  }) async {
+  Future<bool> _detectSpoiler(String text, {bool manualFlag = false}) async {
     if (manualFlag) return true;
     try {
       final spoilerService = context.read<SpoilerDetectionService>();
@@ -109,9 +119,7 @@ class _BookClubDetailScreenState extends State<BookClubDetailScreen> {
     if (isClubEnded) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text(
-            'This book club has ended. New replies are locked.',
-          ),
+          content: Text('This book club has ended. New replies are locked.'),
         ),
       );
       return;
@@ -165,8 +173,7 @@ class _BookClubDetailScreenState extends State<BookClubDetailScreen> {
                       value: manualSpoiler,
                       onChanged: isSending
                           ? null
-                          : (val) =>
-                              setSheetState(() => manualSpoiler = val),
+                          : (val) => setSheetState(() => manualSpoiler = val),
                     ),
                   ),
                   const SizedBox(height: 10),
@@ -178,14 +185,12 @@ class _BookClubDetailScreenState extends State<BookClubDetailScreen> {
                           : () async {
                               final text = controller.text.trim();
                               if (text.isEmpty) return;
-
                               setSheetState(() => isSending = true);
                               try {
                                 final detectedSpoiler = await _detectSpoiler(
                                   text,
                                   manualFlag: manualSpoiler,
                                 );
-
                                 if (_uid.isNotEmpty) {
                                   await _authService
                                       .addPostComment(
@@ -199,9 +204,7 @@ class _BookClubDetailScreenState extends State<BookClubDetailScreen> {
                                       )
                                       .timeout(const Duration(seconds: 10));
                                 }
-
                                 widget.onStartReply(replyToAuthor);
-
                                 if (sheetCtx.mounted) {
                                   FocusScope.of(sheetCtx).unfocus();
                                   Navigator.pop(sheetCtx);
@@ -283,8 +286,8 @@ class _BookClubDetailScreenState extends State<BookClubDetailScreen> {
                     : null;
                 final resolvedCoverUrl =
                     (dbClub?.coverUrl != null && dbClub!.coverUrl!.isNotEmpty)
-                        ? dbClub.coverUrl
-                        : (dbBook?.coverUrl ?? widget.bookCoverUrl);
+                    ? dbClub.coverUrl
+                    : (dbBook?.coverUrl ?? widget.bookCoverUrl);
 
                 return StreamBuilder(
                   stream: _userProgressStream,
@@ -302,201 +305,266 @@ class _BookClubDetailScreenState extends State<BookClubDetailScreen> {
                         : widget.readingProgress;
 
                     return StreamBuilder(
-                      stream: _latestPostStream,
-                      builder: (context, postsSnap) {
-                        final posts = (postsSnap.data as List?) ?? const [];
-                        final newestPost = posts.isNotEmpty
-                            ? posts.first as DiscussionPostModel
-                            : null;
+                      stream: _usersStream,
+                      builder: (context, usersSnap) {
+                        final allUsers = (usersSnap.data as List?) ?? const [];
+                        final Map<String, AppUser> userById = {
+                          for (final u in allUsers) (u as AppUser).uid: u,
+                        };
 
-                        Widget buildLatestPostCard(List formattedReplies) {
-                          final p = newestPost!;
-                          return DiscussionPostCard(
-                            postId: p.id,
-                            authorName: p.authorName,
-                            authorAvatarUrl: p.authorAvatarUrl,
-                            formattedDate: _formatPostDate(p.createdAt),
-                            bodyText: p.bodyText,
-                            containsSpoiler: p.containsSpoiler,
-                            hideSpoilerByDefault: effectiveHideSpoilers,
-                            commentCount: formattedReplies.length,
-                            postReactions: p.reactions,
-                            replies: formattedReplies,
-                            onReactPost: (reactionKey) {
-                              _authService.reactToClubPost(
-                                clubId: widget.clubId,
-                                postId: p.id,
-                                reactionKey: reactionKey,
-                              );
-                            },
-                            onReactComment: (commentId, reactionKey) {
-                              _authService.reactToPostComment(
-                                clubId: widget.clubId,
-                                postId: p.id,
-                                commentId: commentId,
-                                reactionKey: reactionKey,
-                              );
-                            },
-                            onReply: (replyToAuthor) {
-                              _openReplyComposer(
-                                authorName: currentUsername,
-                                postId: p.id,
-                                replyToAuthor: replyToAuthor,
-                                isClubEnded: isClubEnded,
-                              );
-                            },
-                          );
-                        }
+                        return StreamBuilder(
+                          stream: _latestPostStream,
+                          builder: (context, postsSnap) {
+                            final posts = (postsSnap.data as List?) ?? const [];
+                            final newestPost = posts.isNotEmpty
+                                ? posts.first as DiscussionPostModel
+                                : null;
 
-                        final Widget? postWidget;
-                        if (newestPost != null) {
-                          postWidget = StreamBuilder(
-                            stream: _getCommentsStream(newestPost.id),
-                            builder: (context, commentsSnap) {
-                              final rawComments =
-                                  (commentsSnap.data as List?) ?? const [];
-                              final formattedReplies = rawComments.map((item) {
-                                final c = item as Map;
-                                final createdAt = c['createdAt'];
-                                final formattedDate = createdAt is Timestamp
-                                    ? _formatPostDate(createdAt.toDate())
-                                    : '';
-                                return {
-                                  'id': (c['id'] as String?) ?? '',
-                                  'authorName':
-                                      (c['authorName'] as String?) ?? 'Member',
-                                  'replyToAuthor':
-                                      c['replyToAuthor'] as String?,
-                                  'bodyText': (c['bodyText'] as String?) ?? '',
-                                  'containsSpoiler':
-                                      (c['containsSpoiler'] as bool?) ?? false,
-                                  'formattedDate': formattedDate,
-                                  'reactions':
-                                      (c['reactions'] as Map?) ?? const {},
-                                };
-                              }).toList();
-                              return buildLatestPostCard(formattedReplies);
-                            },
-                          );
-                        } else {
-                          postWidget = widget.latestPost;
-                        }
+                            Widget buildLatestPostCard(List formattedReplies) {
+                              final p = newestPost!;
+                              final authorUser = userById[p.authorId];
+                              final liveAvatarUrl =
+                                  (authorUser?.profileImageUrl.isNotEmpty ??
+                                      false)
+                                  ? authorUser!.profileImageUrl
+                                  : p.authorAvatarUrl;
+                              final liveAuthorName =
+                                  (authorUser?.username.isNotEmpty ?? false)
+                                  ? authorUser!.username
+                                  : p.authorName;
 
-                        return Scaffold(
-                          body: SafeArea(
-                            child: Column(
-                              children: [
-                                PageTopBar(
-                                  showBackButton: true,
-                                  trailingAction: IconButton(
-                                    icon: Icon(
-                                      Icons.settings_outlined,
-                                      size: 26,
-                                      color: colorScheme.onSurface,
-                                    ),
-                                    onPressed: widget.onOpenSettings,
+                              return DiscussionPostCard(
+                                postId: p.id,
+                                authorName: liveAuthorName,
+                                authorAvatarUrl: liveAvatarUrl,
+                                formattedDate: _formatPostDate(p.createdAt),
+                                bodyText: p.bodyText,
+                                containsSpoiler: p.containsSpoiler,
+                                hideSpoilerByDefault: effectiveHideSpoilers,
+                                commentCount: formattedReplies.length,
+                                postReactions: p.reactions,
+                                replies: formattedReplies,
+                                onReactPost: (reactionKey) {
+                                  _authService.reactToClubPost(
+                                    clubId: widget.clubId,
+                                    postId: p.id,
+                                    reactionKey: reactionKey,
+                                  );
+                                },
+                                onReactComment: (commentId, reactionKey) {
+                                  _authService.reactToPostComment(
+                                    clubId: widget.clubId,
+                                    postId: p.id,
+                                    commentId: commentId,
+                                    reactionKey: reactionKey,
+                                  );
+                                },
+                                onReply: (replyToAuthor) {
+                                  _openReplyComposer(
+                                    authorName: currentUsername,
+                                    postId: p.id,
+                                    replyToAuthor: replyToAuthor,
+                                    isClubEnded: isClubEnded,
+                                  );
+                                },
+                              );
+                            }
+
+                            final Widget? postWidget;
+                            if (newestPost != null) {
+                              postWidget = StreamBuilder(
+                                stream: _getCommentsStream(newestPost.id),
+                                builder: (context, commentsSnap) {
+                                  final rawComments =
+                                      (commentsSnap.data as List?) ?? const [];
+                                  final formattedReplies = rawComments.map((
+                                    item,
+                                  ) {
+                                    final c = item as Map;
+                                    final createdAt = c['createdAt'];
+                                    final formattedDate = createdAt is Timestamp
+                                        ? _formatPostDate(createdAt.toDate())
+                                        : '';
+                                    final commentAuthorId =
+                                        (c['authorId'] as String?) ?? '';
+                                    final commentAuthor =
+                                        userById[commentAuthorId];
+                                    final liveReplyAuthor =
+                                        (commentAuthor?.username.isNotEmpty ??
+                                            false)
+                                        ? commentAuthor!.username
+                                        : ((c['authorName'] as String?) ??
+                                              'Member');
+                                    return <String, dynamic>{
+                                      'id': (c['id'] as String?) ?? '',
+                                      'authorName': liveReplyAuthor,
+                                      'replyToAuthor':
+                                          c['replyToAuthor'] as String?,
+                                      'bodyText':
+                                          (c['bodyText'] as String?) ?? '',
+                                      'containsSpoiler':
+                                          (c['containsSpoiler'] as bool?) ??
+                                          false,
+                                      'formattedDate': formattedDate,
+                                      'reactions':
+                                          (c['reactions'] as Map?) ?? const {},
+                                    };
+                                  }).toList();
+                                  return buildLatestPostCard(formattedReplies);
+                                },
+                              );
+                            } else {
+                              postWidget = widget.latestPost;
+                            }
+                            final currentIssue = matchedProg.isNotEmpty
+                                ? (matchedProg.first as SerialProgressModel)
+                                      .currentIssue
+                                : 1;
+                            void handleOpenReader() {
+                              if (resolvedBookId.isNotEmpty) {
+                                context.push(
+                                  '/reader/$resolvedBookId?issue=$currentIssue',
+                                );
+                              } else {
+                                widget.onOpenReader();
+                              }
+                            }
+
+                            return PopScope(
+                              canPop: false,
+                              onPopInvokedWithResult: (didPop, _) {
+                                if (didPop) return;
+                                _handleBackFromClubDetail();
+                              },
+                              child: Scaffold(
+                                body: SafeArea(
+                                  child: Column(
+                                    children: [
+                                      PageTopBar(
+                                        showBackButton: true,
+                                        onBackPressed:
+                                            _handleBackFromClubDetail,
+                                        trailingAction: IconButton(
+                                          icon: Icon(
+                                            Icons.settings_outlined,
+                                            size: 26,
+                                            color: colorScheme.onSurface,
+                                          ),
+                                          onPressed: widget.onOpenSettings,
+                                        ),
+                                      ),
+                                      Expanded(
+                                        child: SingleChildScrollView(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 24,
+                                            vertical: 18,
+                                          ),
+                                          child: Column(
+                                            children: [
+                                              Text(
+                                                resolvedClubName,
+                                                textAlign: TextAlign.center,
+                                                style: TextStyle(
+                                                  fontSize: 26,
+                                                  fontWeight: FontWeight.bold,
+                                                  color: colorScheme.primary,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 18),
+                                              CurrentSerialCard(
+                                                bookTitle: resolvedBookTitle,
+                                                coverUrl: resolvedCoverUrl,
+                                                progress: resolvedProgress,
+                                                onTap: handleOpenReader,
+                                                onAddNewSerial:
+                                                    handleOpenReader,
+                                              ),
+                                              const SizedBox(height: 22),
+                                              Text(
+                                                'Discussion',
+                                                style: TextStyle(
+                                                  fontSize: 24,
+                                                  fontWeight: FontWeight.bold,
+                                                  color: colorScheme.primary,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 14),
+                                              if (isClubEnded) ...[
+                                                Container(
+                                                  width: double.infinity,
+                                                  margin: const EdgeInsets.only(
+                                                    bottom: 12,
+                                                  ),
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 14,
+                                                        vertical: 10,
+                                                      ),
+                                                  decoration: BoxDecoration(
+                                                    color: colors.surfaceCard,
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          10,
+                                                        ),
+                                                  ),
+                                                  child: Text(
+                                                    'This book club has ended. Discussions are read-only.',
+                                                    textAlign: TextAlign.center,
+                                                    style: TextStyle(
+                                                      fontSize: 12,
+                                                      color: colors.textMuted,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                              if (postWidget != null)
+                                                postWidget
+                                              else
+                                                Container(
+                                                  width: double.infinity,
+                                                  padding: const EdgeInsets.all(
+                                                    20,
+                                                  ),
+                                                  decoration: BoxDecoration(
+                                                    color: colors.surfaceCard,
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          12,
+                                                        ),
+                                                  ),
+                                                  child: Text(
+                                                    'No discussion posts yet.',
+                                                    textAlign: TextAlign.center,
+                                                    style: TextStyle(
+                                                      color: colors.textMuted,
+                                                    ),
+                                                  ),
+                                                ),
+                                              Align(
+                                                alignment:
+                                                    Alignment.centerRight,
+                                                child: TextButton(
+                                                  onPressed: widget
+                                                      .onSeeAllDiscussions,
+                                                  child: Text(
+                                                    'see all',
+                                                    style: TextStyle(
+                                                      fontSize: 13,
+                                                      color: colors.textMuted,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
-                                Expanded(
-                                  child: SingleChildScrollView(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 24,
-                                      vertical: 18,
-                                    ),
-                                    child: Column(
-                                      children: [
-                                        Text(
-                                          resolvedClubName,
-                                          textAlign: TextAlign.center,
-                                          style: TextStyle(
-                                            fontSize: 26,
-                                            fontWeight: FontWeight.bold,
-                                            color: colorScheme.primary,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 18),
-                                        CurrentSerialCard(
-                                          bookTitle: resolvedBookTitle,
-                                          coverUrl: resolvedCoverUrl,
-                                          progress: resolvedProgress,
-                                          onTap: widget.onOpenReader,
-                                          onAddNewSerial: widget.onOpenReader,
-                                        ),
-                                        const SizedBox(height: 22),
-                                        Text(
-                                          'Discussion',
-                                          style: TextStyle(
-                                            fontSize: 24,
-                                            fontWeight: FontWeight.bold,
-                                            color: colorScheme.primary,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 14),
-                                        if (isClubEnded) ...[
-                                          Container(
-                                            width: double.infinity,
-                                            margin: const EdgeInsets.only(
-                                              bottom: 12,
-                                            ),
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 14,
-                                              vertical: 10,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: colors.surfaceCard,
-                                              borderRadius:
-                                                  BorderRadius.circular(10),
-                                            ),
-                                            child: Text(
-                                              'This book club has ended. Discussions are read-only.',
-                                              textAlign: TextAlign.center,
-                                              style: TextStyle(
-                                                fontSize: 12,
-                                                color: colors.textMuted,
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                        if (postWidget != null)
-                                          postWidget
-                                        else
-                                          Container(
-                                            width: double.infinity,
-                                            padding: const EdgeInsets.all(20),
-                                            decoration: BoxDecoration(
-                                              color: colors.surfaceCard,
-                                              borderRadius:
-                                                  BorderRadius.circular(12),
-                                            ),
-                                            child: Text(
-                                              'No discussion posts yet.',
-                                              textAlign: TextAlign.center,
-                                              style: TextStyle(
-                                                color: colors.textMuted,
-                                              ),
-                                            ),
-                                          ),
-                                        Align(
-                                          alignment: Alignment.centerRight,
-                                          child: TextButton(
-                                            onPressed:
-                                                widget.onSeeAllDiscussions,
-                                            child: Text(
-                                              'see all',
-                                              style: TextStyle(
-                                                fontSize: 13,
-                                                color: colors.textMuted,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
+                              ),
+                            );
+                          },
                         );
                       },
                     );

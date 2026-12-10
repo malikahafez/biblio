@@ -1,12 +1,13 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import '../../models/app_models.dart';
 import '../../services/auth_firestore_service.dart';
+import '../../services/spoiler_detection_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/discussion_post_card.dart';
 import '../../widgets/page_top_bar.dart';
-import '../../services/spoiler_detection_service.dart';
 
 class DiscussionFeedScreen extends StatefulWidget {
   final String clubId;
@@ -34,11 +35,11 @@ class DiscussionFeedScreen extends StatefulWidget {
 class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
   int _postLimit = 10;
   bool _streamsInitialized = false;
-
   late final AuthFirestoreService _authService;
   late final String _uid;
   late final Stream _userProfileStream;
   late final Stream _clubDetailStream;
+  late final Stream _usersStream;
   late Stream _clubPostsStream;
   final Map<String, Stream> _commentStreams = {};
 
@@ -51,6 +52,7 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
       _uid = _authService.currentFirebaseUser?.uid ?? '';
       _userProfileStream = _authService.streamUserProfile(_uid);
       _clubDetailStream = _authService.streamClubDetail(widget.clubId);
+      _usersStream = _authService.streamUsersList();
       _clubPostsStream = _authService.streamClubPosts(
         widget.clubId,
         limit: _postLimit,
@@ -63,6 +65,16 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
       postId,
       () => _authService.streamPostComments(widget.clubId, postId),
     );
+  }
+
+  void _handleBackFromDiscussions() {
+    if (context.canPop()) {
+      context.pop();
+    } else if (Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    } else {
+      context.go('/clubs/${widget.clubId}');
+    }
   }
 
   String _formatDateTime(DateTime dt) {
@@ -161,14 +173,12 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
                   : () async {
                       final text = controller.text.trim();
                       if (text.isEmpty) return;
-
                       setDialogState(() => isSaving = true);
                       try {
                         final detectedSpoiler = await _detectSpoiler(
                           text,
                           manualFlag: containsSpoiler,
                         );
-
                         await _authService
                             .createClubPost(
                               clubId: widget.clubId,
@@ -179,9 +189,7 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
                               containsSpoiler: detectedSpoiler,
                             )
                             .timeout(const Duration(seconds: 10));
-
                         widget.onCreatePost?.call(text);
-
                         if (dialogCtx.mounted) {
                           FocusScope.of(dialogCtx).unfocus();
                           Navigator.pop(dialogCtx);
@@ -294,14 +302,12 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
                             : () async {
                                 final text = controller.text.trim();
                                 if (text.isEmpty) return;
-
                                 setSheetState(() => isSending = true);
                                 try {
                                   final detectedSpoiler = await _detectSpoiler(
                                     text,
                                     manualFlag: manualSpoiler,
                                   );
-
                                   await _authService
                                       .addPostComment(
                                         clubId: widget.clubId,
@@ -313,13 +319,11 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
                                         containsSpoiler: detectedSpoiler,
                                       )
                                       .timeout(const Duration(seconds: 10));
-
                                   widget.onSubmitComment?.call(
                                     postId,
                                     text,
                                     replyToAuthor,
                                   );
-
                                   if (sheetCtx.mounted) {
                                     FocusScope.of(sheetCtx).unfocus();
                                     Navigator.pop(sheetCtx);
@@ -389,202 +393,253 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
             final isClubEnded = dbClub?.isEnded ?? false;
 
             return StreamBuilder(
-              stream: _clubPostsStream,
-              builder: (context, postsSnap) {
-                final dbPosts = (postsSnap.data as List?) ?? const [];
-                final bool usingFallback =
-                    dbPosts.isEmpty && widget.posts.isNotEmpty;
-                final int postCount =
-                    usingFallback ? widget.posts.length : dbPosts.length;
+              stream: _usersStream,
+              builder: (context, usersSnap) {
+                final allUsers = (usersSnap.data as List?) ?? const [];
+                final Map<String, AppUser> userById = {
+                  for (final u in allUsers) (u as AppUser).uid: u,
+                };
 
-                return Scaffold(
-                  body: SafeArea(
-                    child: Column(
-                      children: [
-                        PageTopBar(
-                          showBackButton: true,
-                          trailingAction: (effectiveIsHost && !isClubEnded)
-                              ? IconButton(
-                                  icon: Icon(
-                                    Icons.add,
-                                    size: 28,
-                                    color: colorScheme.onSurface,
-                                  ),
-                                  onPressed: () => _showNewHostPostDialog(
-                                    effectiveIsHost: effectiveIsHost,
-                                    isClubEnded: isClubEnded,
-                                    authorName: currentUsername,
-                                    authorAvatarUrl: currentAvatarUrl,
-                                  ),
-                                )
-                              : const SizedBox(width: 48),
-                        ),
-                        const SizedBox(height: 16),
-                        Text(
-                          'Discussion',
-                          style: TextStyle(
-                            fontSize: 26,
-                            fontWeight: FontWeight.bold,
-                            color: colorScheme.primary,
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        if (isClubEnded)
-                          Container(
-                            width: double.infinity,
-                            margin: const EdgeInsets.fromLTRB(24, 0, 24, 12),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 10,
-                            ),
-                            decoration: BoxDecoration(
-                              color: colors.surfaceCard,
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Text(
-                              'This book club has ended. Discussions are read-only.',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: colors.textMuted,
+                return StreamBuilder(
+                  stream: _clubPostsStream,
+                  builder: (context, postsSnap) {
+                    final dbPosts = (postsSnap.data as List?) ?? const [];
+                    final bool usingFallback =
+                        dbPosts.isEmpty && widget.posts.isNotEmpty;
+                    final int postCount =
+                        usingFallback ? widget.posts.length : dbPosts.length;
+
+                    return PopScope(
+                      canPop: false,
+                      onPopInvokedWithResult: (didPop, _) {
+                        if (didPop) return;
+                        _handleBackFromDiscussions();
+                      },
+                      child: Scaffold(
+                        body: SafeArea(
+                          child: Column(
+                            children: [
+                              PageTopBar(
+                                showBackButton: true,
+                                onBackPressed: _handleBackFromDiscussions,
+                                trailingAction: (effectiveIsHost && !isClubEnded)
+                                    ? IconButton(
+                                        icon: Icon(
+                                          Icons.add,
+                                          size: 28,
+                                          color: colorScheme.onSurface,
+                                        ),
+                                        onPressed: () => _showNewHostPostDialog(
+                                          effectiveIsHost: effectiveIsHost,
+                                          isClubEnded: isClubEnded,
+                                          authorName: currentUsername,
+                                          authorAvatarUrl: currentAvatarUrl,
+                                        ),
+                                      )
+                                    : const SizedBox(width: 48),
                               ),
-                            ),
-                          ),
-                        Expanded(
-                          child: ListView.builder(
-                            padding: const EdgeInsets.symmetric(horizontal: 24),
-                            itemCount: postCount + 1,
-                            itemBuilder: (context, index) {
-                              if (index == postCount) {
-                                return Padding(
+                              const SizedBox(height: 16),
+                              Text(
+                                'Discussion',
+                                style: TextStyle(
+                                  fontSize: 26,
+                                  fontWeight: FontWeight.bold,
+                                  color: colorScheme.primary,
+                                ),
+                              ),
+                              const SizedBox(height: 16),
+                              if (isClubEnded)
+                                Container(
+                                  width: double.infinity,
+                                  margin:
+                                      const EdgeInsets.fromLTRB(24, 0, 24, 12),
                                   padding: const EdgeInsets.symmetric(
-                                    vertical: 12,
+                                    horizontal: 14,
+                                    vertical: 10,
                                   ),
-                                  child: Column(
-                                    children: [
-                                      if (postCount == 0)
-                                        Padding(
-                                          padding: const EdgeInsets.only(
-                                            bottom: 16,
-                                          ),
-                                          child: Text(
-                                            'No discussion posts yet.',
-                                            style: TextStyle(
+                                  decoration: BoxDecoration(
+                                    color: colors.surfaceCard,
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Text(
+                                    'This book club has ended. Discussions are read-only.',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: colors.textMuted,
+                                    ),
+                                  ),
+                                ),
+                              Expanded(
+                                child: ListView.builder(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 24,
+                                  ),
+                                  itemCount: postCount + 1,
+                                  itemBuilder: (context, index) {
+                                    if (index == postCount) {
+                                      return Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          vertical: 12,
+                                        ),
+                                        child: Column(
+                                          children: [
+                                            if (postCount == 0)
+                                              Padding(
+                                                padding: const EdgeInsets.only(
+                                                  bottom: 16,
+                                                ),
+                                                child: Text(
+                                                  'No discussion posts yet.',
+                                                  style: TextStyle(
+                                                    color: colors.textMuted,
+                                                  ),
+                                                ),
+                                              ),
+                                            TextButton(
+                                              onPressed: () {
+                                                setState(() {
+                                                  _postLimit += 10;
+                                                  _clubPostsStream =
+                                                      _authService
+                                                          .streamClubPosts(
+                                                    widget.clubId,
+                                                    limit: _postLimit,
+                                                  );
+                                                });
+                                                widget.onLoadOlderPosts?.call();
+                                              },
+                                              child: Text(
+                                                'older posts',
+                                                style: TextStyle(
+                                                  color: colors.textMuted,
+                                                ),
+                                              ),
+                                            ),
+                                            Icon(
+                                              Icons.keyboard_arrow_down,
                                               color: colors.textMuted,
                                             ),
-                                          ),
+                                          ],
                                         ),
-                                      TextButton(
-                                        onPressed: () {
-                                          setState(() {
-                                            _postLimit += 10;
-                                            _clubPostsStream =
-                                                _authService.streamClubPosts(
-                                              widget.clubId,
-                                              limit: _postLimit,
+                                      );
+                                    }
+
+                                    if (usingFallback) {
+                                      return widget.posts[index] as Widget;
+                                    }
+
+                                    final post =
+                                        dbPosts[index] as DiscussionPostModel;
+                                    final authorUser = userById[post.authorId];
+                                    final liveAvatarUrl =
+                                        (authorUser?.profileImageUrl.isNotEmpty ??
+                                                false)
+                                            ? authorUser!.profileImageUrl
+                                            : post.authorAvatarUrl;
+                                    final liveAuthorName =
+                                        (authorUser?.username.isNotEmpty ??
+                                                false)
+                                            ? authorUser!.username
+                                            : post.authorName;
+
+                                    return StreamBuilder(
+                                      stream: _getCommentsStream(post.id),
+                                      builder: (context, commentsSnap) {
+                                        final rawComments =
+                                            (commentsSnap.data as List?) ??
+                                                const [];
+                                        final formattedReplies =
+                                            rawComments.map((item) {
+                                          final c = item as Map;
+                                          final createdAt = c['createdAt'];
+                                          final formattedDate =
+                                              createdAt is Timestamp
+                                                  ? _formatDateTime(
+                                                      createdAt.toDate(),
+                                                    )
+                                                  : '';
+                                          final commentAuthorId =
+                                              (c['authorId'] as String?) ?? '';
+                                          final commentAuthor =
+                                              userById[commentAuthorId];
+                                          final liveReplyAuthor =
+                                              (commentAuthor
+                                                          ?.username.isNotEmpty ??
+                                                      false)
+                                                  ? commentAuthor!.username
+                                                  : ((c['authorName']
+                                                          as String?) ??
+                                                      'Member');
+                                          return <String, dynamic>{
+                                            'id': (c['id'] as String?) ?? '',
+                                            'authorName': liveReplyAuthor,
+                                            'replyToAuthor':
+                                                c['replyToAuthor'] as String?,
+                                            'bodyText':
+                                                (c['bodyText'] as String?) ?? '',
+                                            'containsSpoiler':
+                                                (c['containsSpoiler']
+                                                        as bool?) ??
+                                                    false,
+                                            'formattedDate': formattedDate,
+                                            'reactions':
+                                                (c['reactions'] as Map?) ??
+                                                    const {},
+                                          };
+                                        }).toList();
+
+                                        return DiscussionPostCard(
+                                          postId: post.id,
+                                          authorName: liveAuthorName,
+                                          authorAvatarUrl: liveAvatarUrl,
+                                          formattedDate: _formatDateTime(
+                                            post.createdAt,
+                                          ),
+                                          bodyText: post.bodyText,
+                                          containsSpoiler: post.containsSpoiler,
+                                          hideSpoilerByDefault:
+                                              hideSpoilersByDefault,
+                                          commentCount: formattedReplies.length,
+                                          postReactions: post.reactions,
+                                          replies: formattedReplies,
+                                          onReactPost: (reactionKey) {
+                                            _authService.reactToClubPost(
+                                              clubId: widget.clubId,
+                                              postId: post.id,
+                                              reactionKey: reactionKey,
                                             );
-                                          });
-                                          widget.onLoadOlderPosts?.call();
-                                        },
-                                        child: Text(
-                                          'older posts',
-                                          style: TextStyle(
-                                            color: colors.textMuted,
+                                          },
+                                          onReactComment: (
+                                            commentId,
+                                            reactionKey,
+                                          ) {
+                                            _authService.reactToPostComment(
+                                              clubId: widget.clubId,
+                                              postId: post.id,
+                                              commentId: commentId,
+                                              reactionKey: reactionKey,
+                                            );
+                                          },
+                                          onReply: (replyToAuthor) =>
+                                              _showCommentSheet(
+                                            isClubEnded: isClubEnded,
+                                            postId: post.id,
+                                            replyToAuthor: replyToAuthor,
+                                            authorName: currentUsername,
                                           ),
-                                        ),
-                                      ),
-                                      Icon(
-                                        Icons.keyboard_arrow_down,
-                                        color: colors.textMuted,
-                                      ),
-                                    ],
-                                  ),
-                                );
-                              }
-
-                              if (usingFallback) {
-                                return widget.posts[index] as Widget;
-                              }
-
-                              final post = dbPosts[index] as DiscussionPostModel;
-                              return StreamBuilder(
-                                stream: _getCommentsStream(post.id),
-                                builder: (context, commentsSnap) {
-                                  final rawComments =
-                                      (commentsSnap.data as List?) ?? const [];
-                                  final formattedReplies =
-                                      rawComments.map((item) {
-                                    final c = item as Map;
-                                    final createdAt = c['createdAt'];
-                                    final formattedDate =
-                                        createdAt is Timestamp
-                                            ? _formatDateTime(
-                                                createdAt.toDate(),
-                                              )
-                                            : '';
-                                    return {
-                                      'id': (c['id'] as String?) ?? '',
-                                      'authorName':
-                                          (c['authorName'] as String?) ??
-                                              'Member',
-                                      'replyToAuthor':
-                                          c['replyToAuthor'] as String?,
-                                      'bodyText':
-                                          (c['bodyText'] as String?) ?? '',
-                                      'containsSpoiler':
-                                          (c['containsSpoiler'] as bool?) ??
-                                              false,
-                                      'formattedDate': formattedDate,
-                                      'reactions':
-                                          (c['reactions'] as Map?) ?? const {},
-                                    };
-                                  }).toList();
-
-                                  return DiscussionPostCard(
-                                    postId: post.id,
-                                    authorName: post.authorName,
-                                    authorAvatarUrl: post.authorAvatarUrl,
-                                    formattedDate: _formatDateTime(
-                                      post.createdAt,
-                                    ),
-                                    bodyText: post.bodyText,
-                                    containsSpoiler: post.containsSpoiler,
-                                    hideSpoilerByDefault:
-                                        hideSpoilersByDefault,
-                                    commentCount: formattedReplies.length,
-                                    postReactions: post.reactions,
-                                    replies: formattedReplies,
-                                    onReactPost: (reactionKey) {
-                                      _authService.reactToClubPost(
-                                        clubId: widget.clubId,
-                                        postId: post.id,
-                                        reactionKey: reactionKey,
-                                      );
-                                    },
-                                    onReactComment: (commentId, reactionKey) {
-                                      _authService.reactToPostComment(
-                                        clubId: widget.clubId,
-                                        postId: post.id,
-                                        commentId: commentId,
-                                        reactionKey: reactionKey,
-                                      );
-                                    },
-                                    onReply: (replyToAuthor) =>
-                                        _showCommentSheet(
-                                      isClubEnded: isClubEnded,
-                                      postId: post.id,
-                                      replyToAuthor: replyToAuthor,
-                                      authorName: currentUsername,
-                                    ),
-                                  );
-                                },
-                              );
-                            },
+                                        );
+                                      },
+                                    );
+                                  },
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                      ],
-                    ),
-                  ),
+                      ),
+                    );
+                  },
                 );
               },
             );

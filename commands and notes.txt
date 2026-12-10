@@ -6,6 +6,8 @@ flutter pub add provider
 flutter pub add go_router app_links
 flutter pub add http
 flutter pub add tflite_flutter
+flutter pub add image_picker
+flutter pub add firebase_storage
 
 flutter run
 

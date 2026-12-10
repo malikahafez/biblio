@@ -1,7 +1,9 @@
 import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+
 import '../models/app_models.dart';
 import '../screens/auth/login_screen.dart';
 import '../screens/auth/signup_screen.dart';
@@ -74,7 +76,8 @@ class AppRouter {
       final path = state.matchedLocation;
       final isAuthRoute = path == '/login' || path == '/signup';
 
-      // Normalize custom scheme deep links (biblio://...) if received directly
+      // Normalize external deep links (biblio://... and https://biblio.app/...)
+      // while leaving internal GoRouter routes untouched.
       final normalized = BiblioShareLinks.normalizeIncomingUriToRoute(
         state.uri,
       );
@@ -121,7 +124,8 @@ class AppRouter {
         parentNavigatorKey: rootNavigatorKey,
         builder: (context, state) {
           final redirectParam = state.uri.queryParameters['redirect'];
-          final signupTarget = (redirectParam != null && redirectParam.isNotEmpty)
+          final signupTarget =
+              (redirectParam != null && redirectParam.isNotEmpty)
               ? '/signup?redirect=${Uri.encodeComponent(redirectParam)}'
               : '/signup';
           return LoginScreen(
@@ -134,12 +138,11 @@ class AppRouter {
         parentNavigatorKey: rootNavigatorKey,
         builder: (context, state) {
           final redirectParam = state.uri.queryParameters['redirect'];
-          final loginTarget = (redirectParam != null && redirectParam.isNotEmpty)
+          final loginTarget =
+              (redirectParam != null && redirectParam.isNotEmpty)
               ? '/login?redirect=${Uri.encodeComponent(redirectParam)}'
               : '/login';
-          return SignUpScreen(
-            onNavigateToLogin: () => context.go(loginTarget),
-          );
+          return SignUpScreen(onNavigateToLogin: () => context.go(loginTarget));
         },
       ),
 
@@ -158,7 +161,14 @@ class AppRouter {
               return StreamBuilder(
                 stream: authService.streamBooks(),
                 builder: (context, booksSnap) {
-                  final books = (booksSnap.data as List?)?.cast<BookModel>() ??
+                  if (booksSnap.connectionState == ConnectionState.waiting &&
+                      !booksSnap.hasData) {
+                    return const Scaffold(
+                      body: Center(child: CircularProgressIndicator()),
+                    );
+                  }
+                  final books =
+                      (booksSnap.data as List?)?.cast<BookModel>() ??
                       const <BookModel>[];
                   final matched = books.where((b) => b.id == bookId).toList();
                   final book = matched.isNotEmpty ? matched.first : null;
@@ -184,10 +194,12 @@ class AppRouter {
         parentNavigatorKey: rootNavigatorKey,
         builder: (context, state) {
           final parsed = BiblioShareLinks.parseTbrUri(state.uri);
-          final ownerUid = parsed?['uid']?.toString() ??
+          final ownerUid =
+              parsed?['uid']?.toString() ??
               state.uri.queryParameters['uid'] ??
               '';
-          final listId = parsed?['listId']?.toString() ??
+          final listId =
+              parsed?['listId']?.toString() ??
               state.uri.queryParameters['listId'] ??
               '';
           return SharedTbrScreen(
@@ -220,10 +232,7 @@ class AppRouter {
         builder: (context, state) {
           final clubId = state.pathParameters['clubId'] ?? '';
           final code = state.uri.queryParameters['code'];
-          return ClubInviteResolverScreen(
-            clubId: clubId,
-            inviteCode: code,
-          );
+          return ClubInviteResolverScreen(clubId: clubId, inviteCode: code);
         },
       ),
 
@@ -268,8 +277,9 @@ class AppRouter {
                   final matched = books
                       .where((b) => (b as BookModel).id == bookId)
                       .toList();
-                  final book =
-                      matched.isNotEmpty ? matched.first as BookModel : null;
+                  final book = matched.isNotEmpty
+                      ? matched.first as BookModel
+                      : null;
                   final totalIssues = (book?.totalIssues ?? 1).clamp(1, 9999);
                   final clampedIssue = issueParam.clamp(1, totalIssues);
 
@@ -289,7 +299,7 @@ class AppRouter {
                       final contentToDisplay = cachedIssue != null
                           ? cachedIssue.content
                           : 'Issue $clampedIssue has not been downloaded yet.\n\n'
-                              'Issues are delivered on your schedule and cached locally once downloaded.';
+                                'Issues are delivered on your schedule and cached locally once downloaded.';
 
                       return ReadingModeScreen(
                         bookId: bookId,
@@ -305,8 +315,8 @@ class AppRouter {
                         issueContent: contentToDisplay,
                         onNavigateToIssue: (targetIssue) =>
                             context.pushReplacement(
-                          '/reader/$bookId?issue=$targetIssue',
-                        ),
+                              '/reader/$bookId?issue=$targetIssue',
+                            ),
                         onTogglePause: (pauseValue) async {
                           await serialService.setSerialPaused(
                             uid: uid,
@@ -316,14 +326,14 @@ class AppRouter {
                         },
                         onSaveCustomSchedule:
                             (intervalHours, preferredHour) async {
-                          await serialService.updateCustomSchedule(
-                            uid: uid,
-                            bookId: bookId,
-                            isPremiumUser: isPremium,
-                            intervalHours: intervalHours,
-                            preferredDeliveryHour: preferredHour,
-                          );
-                        },
+                              await serialService.updateCustomSchedule(
+                                uid: uid,
+                                bookId: bookId,
+                                isPremiumUser: isPremium,
+                                intervalHours: intervalHours,
+                                preferredDeliveryHour: preferredHour,
+                              );
+                            },
                         onDeleteSerial: () async {
                           await serialService.deleteSerial(
                             uid: uid,
@@ -470,12 +480,15 @@ class AppRouter {
                             stream: authService.streamBooks(),
                             builder: (context, booksSnap) {
                               final books =
-                                  (booksSnap.data as List?)?.cast<BookModel>() ??
-                                      const <BookModel>[];
-                              final matched =
-                                  books.where((b) => b.id == bookId).toList();
-                              final book =
-                                  matched.isNotEmpty ? matched.first : null;
+                                  (booksSnap.data as List?)
+                                      ?.cast<BookModel>() ??
+                                  const <BookModel>[];
+                              final matched = books
+                                  .where((b) => b.id == bookId)
+                                  .toList();
+                              final book = matched.isNotEmpty
+                                  ? matched.first
+                                  : null;
                               return BookDetailScreen(
                                 bookId: bookId,
                                 title: book?.title ?? '',
@@ -498,13 +511,16 @@ class AppRouter {
                       return StreamBuilder(
                         stream: authService.streamPublicClubs(),
                         builder: (context, clubsSnap) {
-                          final clubs = (clubsSnap.data as List?)
+                          final clubs =
+                              (clubsSnap.data as List?)
                                   ?.cast<BookClubModel>() ??
                               const <BookClubModel>[];
-                          final matched =
-                              clubs.where((c) => c.id == clubId).toList();
-                          final club =
-                              matched.isNotEmpty ? matched.first : null;
+                          final matched = clubs
+                              .where((c) => c.id == clubId)
+                              .toList();
+                          final club = matched.isNotEmpty
+                              ? matched.first
+                              : null;
                           return BookClubPreviewScreen(
                             clubId: clubId,
                             clubName: club?.name ?? '',
@@ -534,12 +550,13 @@ class AppRouter {
                     builder: (context, booksSnap) {
                       final books =
                           (booksSnap.data as List?)?.cast<BookModel>() ??
-                              const <BookModel>[];
+                          const <BookModel>[];
                       final bookById = {for (final b in books) b.id: b};
                       return StreamBuilder(
                         stream: authService.streamUserSerialProgress(uid),
                         builder: (context, progressSnap) {
-                          final progressList = (progressSnap.data as List?)
+                          final progressList =
+                              (progressSnap.data as List?)
                                   ?.cast<SerialProgressModel>() ??
                               const <SerialProgressModel>[];
                           final entries = progressList.map((p) {
@@ -601,8 +618,7 @@ class AppRouter {
                                       )
                                       .toList();
                                   final prog = matchedProg.isNotEmpty
-                                      ? matchedProg.first
-                                          as SerialProgressModel
+                                      ? matchedProg.first as SerialProgressModel
                                       : null;
                                   final downloadedNums = cacheService
                                       .getDownloadedIssueNumbers(bookId);
@@ -610,9 +626,10 @@ class AppRouter {
                                     totalIssues,
                                     (idx) {
                                       final issueNum = idx + 1;
-                                      final isDownloaded =
-                                          downloadedNums.contains(issueNum);
-                                      final isCompleted = prog != null &&
+                                      final isDownloaded = downloadedNums
+                                          .contains(issueNum);
+                                      final isCompleted =
+                                          prog != null &&
                                           issueNum < prog.currentIssue;
                                       return SerialIssueItem(
                                         issueNumber: issueNum,
@@ -634,8 +651,8 @@ class AppRouter {
                                     isPaused: prog?.isPaused ?? false,
                                     highestDownloadedIssue:
                                         downloadedNums.isNotEmpty
-                                            ? (downloadedNums.last as int)
-                                            : 1,
+                                        ? (downloadedNums.last as int)
+                                        : 1,
                                     issues: issueItems,
                                     onOpenIssue: (issueNum) => context.push(
                                       '/reader/$bookId?issue=$issueNum',
@@ -664,6 +681,7 @@ class AppRouter {
           ),
 
           // Tab 3: Book Clubs
+          // Tab 3: Book Clubs
           StatefulShellBranch(
             routes: [
               GoRoute(
@@ -673,8 +691,8 @@ class AppRouter {
                   return StreamBuilder(
                     stream: authService.streamUserClubs(uid),
                     builder: (context, clubsSnap) {
-                      final clubs = (clubsSnap.data as List?)
-                              ?.cast<BookClubModel>() ??
+                      final clubs =
+                          (clubsSnap.data as List?)?.cast<BookClubModel>() ??
                           const <BookClubModel>[];
                       final hosted = clubs
                           .where((c) => c.hostId == uid)
@@ -710,10 +728,10 @@ class AppRouter {
                         onCreateClub: () => context.push('/clubs/create'),
                         onSeeAll: (sectionTitle, list) =>
                             ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text('$sectionTitle (${list.length})'),
-                          ),
-                        ),
+                              SnackBar(
+                                content: Text('$sectionTitle (${list.length})'),
+                              ),
+                            ),
                       );
                     },
                   );
@@ -721,6 +739,7 @@ class AppRouter {
                 routes: [
                   GoRoute(
                     path: 'create',
+                    parentNavigatorKey: rootNavigatorKey,
                     builder: (context, state) {
                       final uid = authService.currentFirebaseUser?.uid ?? '';
                       return StreamBuilder(
@@ -728,7 +747,7 @@ class AppRouter {
                         builder: (context, booksSnap) {
                           final books =
                               (booksSnap.data as List?)?.cast<BookModel>() ??
-                                  const <BookModel>[];
+                              const <BookModel>[];
                           final availableBooks = books
                               .map((b) => {'id': b.id, 'title': b.title})
                               .toList();
@@ -736,8 +755,7 @@ class AppRouter {
                             availableBooks: availableBooks,
                             onSubmit: (payload) async {
                               final selected = books
-                                  .where(
-                                      (b) => b.id == payload.selectedBookId)
+                                  .where((b) => b.id == payload.selectedBookId)
                                   .toList();
                               final bookTitle = selected.isNotEmpty
                                   ? selected.first.title
@@ -748,6 +766,7 @@ class AppRouter {
                                 hostId: uid,
                                 bookId: payload.selectedBookId,
                                 bookTitle: bookTitle,
+                                coverUrl: payload.coverUrl,
                                 genre: payload.genre,
                                 maxParticipants: payload.maxParticipants,
                                 deadline: payload.deadline,
@@ -768,124 +787,57 @@ class AppRouter {
                   ),
                   GoRoute(
                     path: ':clubId',
+                    parentNavigatorKey: rootNavigatorKey,
                     builder: (context, state) {
-                      final uid = authService.currentFirebaseUser?.uid ?? '';
                       final clubId = state.pathParameters['clubId'] ?? '';
-                      return StreamBuilder(
-                        stream: authService.streamUserProfile(uid),
-                        builder: (context, userSnap) {
-                          final user = userSnap.data as AppUser?;
-                          final hideSpoilers =
-                              user?.hideSpoilersByDefault ?? true;
-                          return StreamBuilder(
-                            stream: authService.streamUserClubs(uid),
-                            builder: (context, clubsSnap) {
-                              final clubs = (clubsSnap.data as List?)
-                                      ?.cast<BookClubModel>() ??
-                                  const <BookClubModel>[];
-                              final matched =
-                                  clubs.where((c) => c.id == clubId).toList();
-                              final club =
-                                  matched.isNotEmpty ? matched.first : null;
-                              return StreamBuilder(
-                                stream: authService.streamUserSerialProgress(
-                                  uid,
-                                ),
-                                builder: (context, progSnap) {
-                                  final progList = (progSnap.data as List?)
-                                          ?.cast<SerialProgressModel>() ??
-                                      const <SerialProgressModel>[];
-                                  final matchedProg = progList
-                                      .where((p) => p.bookId == club?.bookId)
-                                      .toList();
-                                  final progress = matchedProg.isNotEmpty
-                                      ? matchedProg.first.progress
-                                      : 0.0;
-                                  return BookClubDetailScreen(
-                                    clubId: clubId,
-                                    clubName: club?.name ?? '',
-                                    bookId: club?.bookId ?? '',
-                                    bookTitle: club?.bookTitle ?? '',
-                                    bookCoverUrl: club?.coverUrl,
-                                    readingProgress: progress,
-                                    hideSpoilersByDefault: hideSpoilers,
-                                    latestPost: null,
-                                    onOpenReader: () => context.push(
-                                      '/reader/${club?.bookId ?? ''}?issue=1',
-                                    ),
-                                    onStartReply: (_) => context.push(
-                                      '/clubs/$clubId/discussions',
-                                    ),
-                                    onSeeAllDiscussions: () => context.push(
-                                      '/clubs/$clubId/discussions',
-                                    ),
-                                    onOpenSettings: () => context.push(
-                                      '/clubs/$clubId/settings',
-                                    ),
-                                  );
-                                },
-                              );
-                            },
-                          );
+                      return BookClubDetailScreen(
+                        clubId: clubId,
+                        clubName: '',
+                        bookId: '',
+                        bookTitle: '',
+                        readingProgress: 0.0,
+                        latestPost: null,
+                        onOpenReader: () =>
+                            context.push('/reader/$clubId?issue=1'),
+                        onStartReply: (_) =>
+                            context.push('/clubs/$clubId/discussions'),
+                        onSeeAllDiscussions: () =>
+                            context.push('/clubs/$clubId/discussions'),
+                        onOpenSettings: () {
+                          if (clubId.isEmpty) return;
+                          context.push('/clubs/$clubId/settings');
                         },
                       );
                     },
                     routes: [
                       GoRoute(
                         path: 'discussions',
+                        parentNavigatorKey: rootNavigatorKey,
                         builder: (context, state) {
-                          final uid =
-                              authService.currentFirebaseUser?.uid ?? '';
                           final clubId = state.pathParameters['clubId'] ?? '';
-                          return StreamBuilder(
-                            stream: authService.streamUserClubs(uid),
-                            builder: (context, clubsSnap) {
-                              final clubs = (clubsSnap.data as List?)
-                                      ?.cast<BookClubModel>() ??
-                                  const <BookClubModel>[];
-                              final matched =
-                                  clubs.where((c) => c.id == clubId).toList();
-                              final isHost = matched.isNotEmpty &&
-                                  matched.first.hostId == uid;
-                              return DiscussionFeedScreen(
-                                clubId: clubId,
-                                isHost: isHost,
-                                posts: const [],
-                              );
-                            },
+                          return DiscussionFeedScreen(
+                            clubId: clubId,
+                            isHost: false,
+                            posts: const [],
                           );
                         },
                       ),
                       GoRoute(
                         path: 'settings',
+                        parentNavigatorKey: rootNavigatorKey,
                         builder: (context, state) {
-                          final uid =
-                              authService.currentFirebaseUser?.uid ?? '';
                           final clubId = state.pathParameters['clubId'] ?? '';
-                          return StreamBuilder(
-                            stream: authService.streamUserClubs(uid),
-                            builder: (context, clubsSnap) {
-                              final clubs = (clubsSnap.data as List?)
-                                      ?.cast<BookClubModel>() ??
-                                  const <BookClubModel>[];
-                              final matched =
-                                  clubs.where((c) => c.id == clubId).toList();
-                              final club =
-                                  matched.isNotEmpty ? matched.first : null;
-                              return BookClubSettingsScreen(
-                                clubId: clubId,
-                                initialName: club?.name ?? '',
-                                initialIsPrivate: club?.isPrivate ?? false,
-                                inviteLink: 'https://biblio.app/clubs/$clubId',
-                                currentBookTitle: club?.bookTitle ?? '',
-                                genre: club?.genre,
-                                maxParticipants: club?.maxParticipants,
-                                deadline: club?.deadline,
-                                memberNames: club?.memberIds ?? const [],
-                                isHost: club?.hostId == uid,
-                                onLeaveClub: () => context.go('/clubs'),
-                              );
-                            },
+                          return BookClubSettingsScreen(
+                            clubId: clubId,
+                            initialName: '',
+                            initialIsPrivate: false,
+                            inviteLink: 'https://biblio.app/club/$clubId',
+                            currentBookTitle: '',
+                            memberNames: const [],
+                            isHost: false,
+                            onLeaveClub: () => context.go('/clubs'),
+                            onEndClub: () {},
+                            onDeleteClub: () => context.go('/clubs'),
                           );
                         },
                       ),
@@ -917,15 +869,18 @@ class AppRouter {
                       final fullName = (user?.fullName.isNotEmpty ?? false)
                           ? user!.fullName
                           : username;
-                      final email = user?.email ??
+                      final email =
+                          user?.email ??
                           authService.currentFirebaseUser?.email ??
                           '';
-                      final joinedDate =
-                          user != null ? _formatDate(user.createdAt) : '';
+                      final joinedDate = user != null
+                          ? _formatDate(user.createdAt)
+                          : '';
                       return StreamBuilder(
                         stream: authService.streamUserClubs(uid),
                         builder: (context, clubsSnap) {
-                          final clubs = (clubsSnap.data as List?)
+                          final clubs =
+                              (clubsSnap.data as List?)
                                   ?.cast<BookClubModel>() ??
                               const <BookClubModel>[];
                           return StreamBuilder(
@@ -948,8 +903,8 @@ class AppRouter {
                                 joinedDate: joinedDate,
                                 avatarUrl:
                                     (user?.profileImageUrl.isNotEmpty ?? false)
-                                        ? user!.profileImageUrl
-                                        : null,
+                                    ? user!.profileImageUrl
+                                    : null,
                                 clubsJoinedCount: clubs.length,
                                 badgeNames: user?.badgeNames ?? const [],
                                 hideSpoilersByDefault:

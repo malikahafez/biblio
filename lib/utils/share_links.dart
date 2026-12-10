@@ -33,9 +33,8 @@ class BiblioShareLinks {
   }) async {
     await Clipboard.setData(ClipboardData(text: url));
     if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('$label copied: $url')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('$label copied: $url')));
     }
   }
 
@@ -79,14 +78,21 @@ class BiblioShareLinks {
       }
     }
 
-    // 2. Standard path-based URLs (https://biblio.app/...)
-    if (segments.isEmpty) return null;
+    // 2. External HTTPS/HTTP app links (https://biblio.app/...).
+    // Ignore internal GoRouter paths where scheme and host are empty.
+    final isBiblioWebLink =
+        (uri.scheme == 'https' || uri.scheme == 'http') &&
+        (host == 'biblio.app' || host == 'www.biblio.app');
+    if (!isBiblioWebLink || segments.isEmpty) return null;
+
     final first = segments.first.toLowerCase();
 
-    if (first == 'book' && segments.length >= 2) {
+    if (first == 'book' && segments.length == 2) {
       return '/book/${segments[1]}$query';
     }
-    if ((first == 'club' || first == 'clubs') && segments.length >= 2) {
+    if ((first == 'club' || first == 'clubs') &&
+        segments.length == 2 &&
+        segments[1] != 'create') {
       return '/club/${segments[1]}$query';
     }
     if (first == 'join') {
@@ -104,8 +110,8 @@ class BiblioShareLinks {
 
   static Map? parseTbrUri(Uri uri) {
     final segments = uri.pathSegments;
-    final isTbrPath = uri.host == 'tbr' ||
-        (segments.isNotEmpty && segments.first == 'tbr');
+    final isTbrPath =
+        uri.host == 'tbr' || (segments.isNotEmpty && segments.first == 'tbr');
     if (!isTbrPath) return null;
 
     String? ownerUid = uri.queryParameters['uid'];

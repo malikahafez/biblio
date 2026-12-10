@@ -452,12 +452,13 @@ class AuthFirestoreService {
     }
   }
 
-  Future updateBookClubSettings({
+  Future<void> updateBookClubSettings({
     required String clubId,
     String? name,
     bool? isPrivate,
     String? bookId,
     String? bookTitle,
+    bool updateCoverUrl = false,
     String? coverUrl,
     bool updateGenre = false,
     String? genre,
@@ -469,18 +470,16 @@ class AuthFirestoreService {
     final updates = <String, dynamic>{
       'updatedAt': Timestamp.fromDate(DateTime.now()),
     };
-
     if (name != null) updates['name'] = name;
     if (isPrivate != null) updates['isPrivate'] = isPrivate;
     if (bookId != null) updates['bookId'] = bookId;
     if (bookTitle != null) updates['bookTitle'] = bookTitle;
-    if (coverUrl != null) updates['coverUrl'] = coverUrl;
+    if (updateCoverUrl || coverUrl != null) updates['coverUrl'] = coverUrl;
     if (updateGenre) updates['genre'] = genre;
     if (updateMaxParticipants) updates['maxParticipants'] = maxParticipants;
     if (updateDeadline) {
-      updates['deadline'] = deadline != null
-          ? Timestamp.fromDate(deadline)
-          : null;
+      updates['deadline'] =
+          deadline != null ? Timestamp.fromDate(deadline) : null;
     }
 
     await _clubsCol.doc(clubId).set(updates, SetOptions(merge: true));
@@ -994,5 +993,28 @@ class AuthFirestoreService {
     }
 
     return Stream.value(null);
+  }
+
+  //profile image and book club image uploads
+  Future updateUserProfileImage({
+    required String uid,
+    required String profileImageUrl,
+  }) async {
+    if (uid.isEmpty) return;
+    await _db.collection('users').doc(uid).set(
+      {'profileImageUrl': profileImageUrl},
+      SetOptions(merge: true),
+    );
+  }
+
+  Future updateBookClubCoverImage({
+    required String clubId,
+    required String coverUrl,
+  }) async {
+    if (clubId.isEmpty) return;
+    await _db.collection('book_clubs').doc(clubId).set(
+      {'coverUrl': coverUrl},
+      SetOptions(merge: true),
+    );
   }
 }

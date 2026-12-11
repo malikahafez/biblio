@@ -8,6 +8,8 @@ flutter pub add http
 flutter pub add tflite_flutter
 flutter pub add image_picker
 flutter pub add firebase_storage
+flutter pub add file_picker
+flutter pub add epubx
 
 flutter run
 

@@ -288,7 +288,7 @@ class _BookClubSettingsScreenState extends State<BookClubSettingsScreen> {
         content: SizedBox(
           width: double.maxFinite,
           child: StreamBuilder(
-            stream: authService.streamBooks(),
+            stream: authService.streamBooks(includePrivateOwned: false),
             builder: (context, snap) {
               final books = (snap.data as List?) ?? const [];
               if (books.isEmpty) {

@@ -1,5 +1,4 @@
 import 'dart:convert';
-
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -9,11 +8,10 @@ class DatabaseSeederService {
   final FirebaseFirestore _db;
 
   DatabaseSeederService({FirebaseFirestore? firestore})
-    : _db = firestore ?? FirebaseFirestore.instance;
+      : _db = firestore ?? FirebaseFirestore.instance;
 
   static const String premiumEmail = 'premium@biblio.app';
   static const String premiumPassword = 'Biblio123!';
-
   static const String freeEmail = 'free@biblio.app';
   static const String freePassword = 'Biblio123!';
 
@@ -21,7 +19,11 @@ class DatabaseSeederService {
     required String email,
     required String password,
     required String displayName,
-    required Future Function(FirebaseFirestore userDb, String uid) writeAsUser,
+    required Future Function(
+      FirebaseFirestore userDb,
+      String uid,
+      bool profileAlreadyExists,
+    ) writeAsUser,
   }) async {
     final secondaryApp = await Firebase.initializeApp(
       name: 'BiblioSeeder_${DateTime.now().microsecondsSinceEpoch}',
@@ -34,12 +36,25 @@ class DatabaseSeederService {
 
       UserCredential cred;
       try {
+        // Prefer signing in if the Auth account already exists
         cred = await secondaryAuth.signInWithEmailAndPassword(
           email: email,
           password: password,
         );
       } on FirebaseAuthException catch (e) {
         if (e.code == 'user-not-found' || e.code == 'invalid-credential') {
+          // Double-check Firestore users collection before creating a new Auth user
+          final existingUserQuery = await secondaryDb
+              .collection('users')
+              .where('email', isEqualTo: email)
+              .limit(1)
+              .get();
+          if (existingUserQuery.docs.isNotEmpty) {
+            throw StateError(
+              'User record for $email already exists in Firestore; skipping duplicate creation.',
+            );
+          }
+
           try {
             cred = await secondaryAuth.createUserWithEmailAndPassword(
               email: email,
@@ -61,11 +76,17 @@ class DatabaseSeederService {
       }
 
       final user = cred.user!;
-      if (user.displayName != displayName) {
+      if ((user.displayName == null || user.displayName!.isEmpty) &&
+          displayName.isNotEmpty) {
         await user.updateDisplayName(displayName);
       }
 
-      await writeAsUser(secondaryDb, user.uid);
+      final existingProfileSnap =
+          await secondaryDb.collection('users').doc(user.uid).get();
+      final bool profileAlreadyExists =
+          existingProfileSnap.exists && existingProfileSnap.data() != null;
+
+      await writeAsUser(secondaryDb, user.uid, profileAlreadyExists);
       await secondaryAuth.signOut();
       return user.uid;
     } finally {
@@ -78,22 +99,44 @@ class DatabaseSeederService {
     String desiredUsername,
     String uid,
   ) async {
+    final existingSelf = await db.collection('users').doc(uid).get();
+    final existingName = existingSelf.data()?['username'] as String?;
+    if (existingName != null && existingName.trim().isNotEmpty) {
+      return existingName;
+    }
+
     final lower = desiredUsername.trim().toLowerCase();
     final existing = await db
         .collection('users')
         .where('usernameLower', isEqualTo: lower)
         .limit(1)
         .get();
-
     if (existing.docs.isEmpty || existing.docs.first.id == uid) {
       return desiredUsername;
     }
     return '${desiredUsername}_${uid.substring(0, 4)}';
   }
 
+  /// Checks whether a seed book club already exists by doc ID or invite code.
+  Future<bool> _bookClubExists(
+    FirebaseFirestore db, {
+    required String clubId,
+    required String inviteCode,
+  }) async {
+    final byId = await db.collection('book_clubs').doc(clubId).get();
+    if (byId.exists && byId.data() != null) {
+      return true;
+    }
+    final byCode = await db
+        .collection('book_clubs')
+        .where('inviteCode', isEqualTo: inviteCode)
+        .limit(1)
+        .get();
+    return byCode.docs.isNotEmpty;
+  }
+
   String _stripGutenbergBoilerplate(String rawText) {
     String cleaned = rawText.replaceAll('\r\n', '\n');
-
     final startMatch = RegExp(
       r'\*\*\*\s*START OF (?:THE|THIS) PROJECT GUTENBERG EBOOK[^\n]*\*\*\*',
       caseSensitive: false,
@@ -121,18 +164,14 @@ class DatabaseSeederService {
     if (cleanText.trim().isEmpty) {
       return List.generate(
         issueCount,
-        (i) =>
-            '$fallbackTitle — Issue ${i + 1}\n\n'
+        (i) => '$fallbackTitle — Issue ${i + 1}\n\n'
             'Chapter ${i + 1} installment for serial reading mode. '
             'You can test font selection, font size, line height, margins, theme switching, highlights, and notes here.',
       );
     }
 
-    // Cap at 90,000 chars so Firestore writes stay super fast (<1s per book)
-    final cappedText = cleanText.length > 90000
-        ? cleanText.substring(0, 90000)
-        : cleanText;
-
+    final cappedText =
+        cleanText.length > 90000 ? cleanText.substring(0, 90000) : cleanText;
     final targetChunkSize = (cappedText.length / issueCount).ceil();
     final issues = [];
     int cursor = 0;
@@ -142,7 +181,6 @@ class DatabaseSeederService {
         issues.add('');
         continue;
       }
-
       if (i == issueCount - 1) {
         issues.add(cappedText.substring(cursor).trim());
         break;
@@ -201,6 +239,13 @@ class DatabaseSeederService {
 
       if (existingDoc != null && existingDoc.data() != null) {
         final data = existingDoc.data() as Map;
+        if (!data.containsKey('isPrivate')) {
+          await existingDoc.reference.set(
+            {'isPrivate': false, 'isCustomImport': false},
+            SetOptions(merge: true),
+          );
+        }
+
         final issuesSnap = await existingDoc.reference
             .collection('issues')
             .limit(1)
@@ -217,7 +262,6 @@ class DatabaseSeederService {
           continue;
         }
       }
-
       missingSpecs.add({...spec, 'existingDocRef': existingDoc?.reference});
     }
 
@@ -226,15 +270,13 @@ class DatabaseSeederService {
     }
 
     // 2. Single batch call to Gutendex for all missing IDs
-    final idsParam = missingSpecs
-        .map((s) => s['gutendexId'].toString())
-        .join(',');
+    final idsParam =
+        missingSpecs.map((s) => s['gutendexId'].toString()).join(',');
     final gutendexResultsById = {};
     try {
       final batchUri = Uri.parse('https://gutendex.com/books?ids=$idsParam');
-      final batchRes = await http
-          .get(batchUri)
-          .timeout(const Duration(seconds: 12));
+      final batchRes =
+          await http.get(batchUri).timeout(const Duration(seconds: 12));
       if (batchRes.statusCode == 200) {
         final decoded = jsonDecode(batchRes.body) as Map;
         final list = (decoded['results'] as List?) ?? const [];
@@ -277,7 +319,8 @@ class DatabaseSeederService {
           final authorsList = (jsonMap['authors'] as List?) ?? const [];
           if (authorsList.isNotEmpty) {
             final firstAuthor = authorsList.first as Map;
-            final rawName = (firstAuthor['name'] as String?) ?? fallbackAuthor;
+            final rawName =
+                (firstAuthor['name'] as String?) ?? fallbackAuthor;
             if (rawName.contains(',')) {
               final parts = rawName.split(',');
               author =
@@ -336,6 +379,7 @@ class DatabaseSeederService {
         final issueTexts = _splitIntoRealIssues(cleanText, issueCount, title);
         final targetDocRef =
             existingRef ?? db.collection('books').doc('gutenberg_$gId');
+
         await targetDocRef.set({
           'gutendexId': gId,
           'title': title,
@@ -348,6 +392,8 @@ class DatabaseSeederService {
           'totalIssues': issueCount,
           'rating': spec['rating'],
           'ratingCount': spec['ratingCount'],
+          'isPrivate': false,
+          'isCustomImport': false,
         }, SetOptions(merge: true));
 
         final issueBatch = db.batch();
@@ -358,10 +404,8 @@ class DatabaseSeederService {
               .split(RegExp(r'\s+'))
               .where((w) => w.isNotEmpty)
               .length;
-
-          final issueRef = targetDocRef
-              .collection('issues')
-              .doc('issue_$issueNum');
+          final issueRef =
+              targetDocRef.collection('issues').doc('issue_$issueNum');
           issueBatch.set(issueRef, {
             'bookId': targetDocRef.id,
             'issueNumber': issueNum,
@@ -385,9 +429,34 @@ class DatabaseSeederService {
     return resultsByGutendexId;
   }
 
+  /// Backfills `'isPrivate': false` on any public catalog books missing the field.
+  Future<void> ensurePublicBooksTagged() async {
+    try {
+      final snap = await _db.collection('books').get();
+      final batch = _db.batch();
+      bool hasUpdates = false;
+      for (final doc in snap.docs) {
+        final data = doc.data();
+        if (!data.containsKey('isPrivate')) {
+          final isCustom = (data['isCustomImport'] as bool?) ?? false;
+          batch.set(
+            doc.reference,
+            {'isPrivate': isCustom},
+            SetOptions(merge: true),
+          );
+          hasUpdates = true;
+        }
+      }
+      if (hasUpdates) {
+        await batch.commit();
+      }
+    } catch (_) {
+      // Safe no-op if a non-owner lacks permission to read another user's private doc
+    }
+  }
+
   Future seedAllTestData() async {
     final now = DateTime.now();
-
     late String premiumUid;
     late String freeUid;
     late String premiumUsername;
@@ -399,7 +468,8 @@ class DatabaseSeederService {
         'gutendexId': 84,
         'fallbackTitle': 'Frankenstein; Or, The Modern Prometheus',
         'fallbackAuthor': 'Mary Wollstonecraft Shelley',
-        'fallbackSummary': 'Victor Frankenstein assembles a sapient creature in an unorthodox scientific experiment.',
+        'fallbackSummary':
+            'Victor Frankenstein assembles a sapient creature in an unorthodox scientific experiment.',
         'genres': ['Gothic', 'Science Fiction', 'Classic'],
         'year': 1818,
         'issues': 6,
@@ -410,7 +480,8 @@ class DatabaseSeederService {
         'gutendexId': 1342,
         'fallbackTitle': 'Pride and Prejudice',
         'fallbackAuthor': 'Jane Austen',
-        'fallbackSummary': 'Elizabeth Bennet navigates manners, upbringing, morality, and marriage in Regency England.',
+        'fallbackSummary':
+            'Elizabeth Bennet navigates manners, upbringing, morality, and marriage in Regency England.',
         'genres': ['Romance', 'Classic'],
         'year': 1813,
         'issues': 6,
@@ -421,7 +492,8 @@ class DatabaseSeederService {
         'gutendexId': 345,
         'fallbackTitle': 'Dracula',
         'fallbackAuthor': 'Bram Stoker',
-        'fallbackSummary': 'Count Dracula attempts to move from Transylvania to England to spread the undead curse.',
+        'fallbackSummary':
+            'Count Dracula attempts to move from Transylvania to England to spread the undead curse.',
         'genres': ['Horror', 'Gothic', 'Classic'],
         'year': 1897,
         'issues': 6,
@@ -432,7 +504,8 @@ class DatabaseSeederService {
         'gutendexId': 1661,
         'fallbackTitle': 'The Adventures of Sherlock Holmes',
         'fallbackAuthor': 'Arthur Conan Doyle',
-        'fallbackSummary': 'Twelve detective stories chronicling Sherlock Holmes and Dr. John Watson.',
+        'fallbackSummary':
+            'Twelve detective stories chronicling Sherlock Holmes and Dr. John Watson.',
         'genres': ['Mystery', 'Detective', 'Classic'],
         'year': 1892,
         'issues': 5,
@@ -443,7 +516,8 @@ class DatabaseSeederService {
         'gutendexId': 64317,
         'fallbackTitle': 'The Great Gatsby',
         'fallbackAuthor': 'F. Scott Fitzgerald',
-        'fallbackSummary': 'Nick Carraway recounts the mysterious millionaire Jay Gatsby during the Jazz Age.',
+        'fallbackSummary':
+            'Nick Carraway recounts the mysterious millionaire Jay Gatsby during the Jazz Age.',
         'genres': ['Classic', 'Drama'],
         'year': 1925,
         'issues': 5,
@@ -452,17 +526,24 @@ class DatabaseSeederService {
       },
     ];
 
-    // 1. Seed Books + Premium User Profile & Private Subcollections
+    // 1. Seed Books + Premium User Profile & Private Subcollections (if not already present)
     premiumUid = await _runAsTestUser(
       email: premiumEmail,
       password: premiumPassword,
       displayName: 'Clara Oswald',
-      writeAsUser: (userDb, uid) async {
+      writeAsUser: (userDb, uid, profileAlreadyExists) async {
+        seededBooks = await _ensureAllGutendexBooks(userDb, gutendexSpecs);
+
         premiumUsername = await _resolveAvailableUsername(
           userDb,
           'clara_reads',
           uid,
         );
+
+        // Guard: do not overwrite an existing user profile or reset their progress
+        if (profileAlreadyExists) {
+          return;
+        }
 
         await userDb.collection('users').doc(uid).set({
           'uid': uid,
@@ -478,39 +559,36 @@ class DatabaseSeederService {
           'badgeNames': ['First Serial', 'Club Host', 'Night Owl', 'Bookworm'],
           'hideSpoilersByDefault': true,
           'pushNotificationsEnabled': true,
-        }, SetOptions(merge: true));
-
-        seededBooks = await _ensureAllGutendexBooks(userDb, gutendexSpecs);
+        });
 
         for (final gId in [84, 1342, 345, 64317]) {
           final meta = seededBooks[gId] as Map;
           final bookId = meta['bookId'] as String;
           final totalIssues = meta['totalIssues'] as int;
-
           await userDb
               .collection('users')
               .doc(uid)
               .collection('serial_progress')
               .doc(bookId)
               .set({
-                'bookId': bookId,
-                'userId': uid,
-                'status': 'subscribed',
-                'currentIssue': 2,
-                'unlockedIssuesCount': totalIssues,
-                'totalIssues': totalIssues,
-                'progress': 2 / totalIssues,
-                'isPaused': false,
-                'intervalHours': 12,
-                'preferredDeliveryHour': 20,
-                'lastDeliveredAt': Timestamp.fromDate(
-                  now.subtract(const Duration(hours: 6)),
-                ),
-                'nextDeliveryAt': Timestamp.fromDate(
-                  now.add(const Duration(hours: 6)),
-                ),
-                'updatedAt': Timestamp.fromDate(now),
-              }, SetOptions(merge: true));
+            'bookId': bookId,
+            'userId': uid,
+            'status': 'subscribed',
+            'currentIssue': 2,
+            'unlockedIssuesCount': totalIssues,
+            'totalIssues': totalIssues,
+            'progress': 2 / totalIssues,
+            'isPaused': false,
+            'intervalHours': 12,
+            'preferredDeliveryHour': 20,
+            'lastDeliveredAt': Timestamp.fromDate(
+              now.subtract(const Duration(hours: 6)),
+            ),
+            'nextDeliveryAt': Timestamp.fromDate(
+              now.add(const Duration(hours: 6)),
+            ),
+            'updatedAt': Timestamp.fromDate(now),
+          });
         }
 
         final draculaId = (seededBooks[345] as Map)['bookId'] as String;
@@ -521,12 +599,12 @@ class DatabaseSeederService {
             .collection('tbr_lists')
             .doc('seed_tbr_premium')
             .set({
-              'name': 'Gothic & Mystery Queue',
-              'bookIds': [draculaId, sherlockId],
-              'createdAt': Timestamp.fromDate(
-                now.subtract(const Duration(days: 15)),
-              ),
-            }, SetOptions(merge: true));
+          'name': 'Gothic & Mystery Queue',
+          'bookIds': [draculaId, sherlockId],
+          'createdAt': Timestamp.fromDate(
+            now.subtract(const Duration(days: 15)),
+          ),
+        });
 
         for (final m in [
           {'id': '2026_09', 'label': 'Sep', 'issuesRead': 8},
@@ -540,15 +618,13 @@ class DatabaseSeederService {
               .collection('monthly_stats')
               .doc(m['id'] as String)
               .set({
-                'label': m['label'],
-                'issuesRead': m['issuesRead'],
-              }, SetOptions(merge: true));
+            'label': m['label'],
+            'issuesRead': m['issuesRead'],
+          });
         }
 
-        final notifCol = userDb
-            .collection('users')
-            .doc(uid)
-            .collection('notifications');
+        final notifCol =
+            userDb.collection('users').doc(uid).collection('notifications');
         await notifCol.doc('seed_notif_1').set({
           'title': 'New Reply in Midnight Gothic Society',
           'body': 'arthur_free replied in your Frankenstein discussion.',
@@ -556,37 +632,21 @@ class DatabaseSeederService {
           'createdAt': Timestamp.fromDate(
             now.subtract(const Duration(hours: 2)),
           ),
-        }, SetOptions(merge: true));
+        });
       },
     );
 
-    // 2. Seed Free User Profile, Serial Progress, Clubs & Review
+    // 2. Seed Free User Profile, Serial Progress, Clubs & Review (guarded)
     freeUid = await _runAsTestUser(
       email: freeEmail,
       password: freePassword,
       displayName: 'Arthur Dent',
-      writeAsUser: (userDb, uid) async {
+      writeAsUser: (userDb, uid, profileAlreadyExists) async {
         freeUsername = await _resolveAvailableUsername(
           userDb,
           'arthur_free',
           uid,
         );
-
-        await userDb.collection('users').doc(uid).set({
-          'uid': uid,
-          'email': freeEmail,
-          'username': freeUsername,
-          'usernameLower': freeUsername.toLowerCase(),
-          'fullName': 'Arthur Dent',
-          'subscriptionStatus': 'free',
-          'profileImageUrl': '',
-          'createdAt': Timestamp.fromDate(
-            now.subtract(const Duration(days: 45)),
-          ),
-          'badgeNames': ['First Serial', 'Reviewer'],
-          'hideSpoilersByDefault': true,
-          'pushNotificationsEnabled': true,
-        }, SetOptions(merge: true));
 
         final frankMeta = seededBooks[84] as Map;
         final prideMeta = seededBooks[1342] as Map;
@@ -594,314 +654,367 @@ class DatabaseSeederService {
         final sherlockMeta = seededBooks[1661] as Map;
         final gatsbyMeta = seededBooks[64317] as Map;
 
-        final freeSerialEntries = [
-          {
-            'bookId': frankMeta['bookId'] as String,
-            'status': 'subscribed',
-            'currentIssue': 2,
-            'unlockedIssuesCount': 2,
-            'totalIssues': frankMeta['totalIssues'] as int,
-            'isPaused': false,
-          },
-          {
-            'bookId': prideMeta['bookId'] as String,
-            'status': 'subscribed',
-            'currentIssue': 1,
-            'unlockedIssuesCount': 1,
-            'totalIssues': prideMeta['totalIssues'] as int,
-            'isPaused': false,
-          },
-          {
-            'bookId': draculaMeta['bookId'] as String,
-            'status': 'paused',
-            'currentIssue': 2,
-            'unlockedIssuesCount': 2,
-            'totalIssues': draculaMeta['totalIssues'] as int,
-            'isPaused': true,
-          },
-          {
-            'bookId': sherlockMeta['bookId'] as String,
-            'status': 'completed',
-            'currentIssue': sherlockMeta['totalIssues'] as int,
-            'unlockedIssuesCount': sherlockMeta['totalIssues'] as int,
-            'totalIssues': sherlockMeta['totalIssues'] as int,
-            'isPaused': false,
-          },
-        ];
+        if (!profileAlreadyExists) {
+          await userDb.collection('users').doc(uid).set({
+            'uid': uid,
+            'email': freeEmail,
+            'username': freeUsername,
+            'usernameLower': freeUsername.toLowerCase(),
+            'fullName': 'Arthur Dent',
+            'subscriptionStatus': 'free',
+            'profileImageUrl': '',
+            'createdAt': Timestamp.fromDate(
+              now.subtract(const Duration(days: 45)),
+            ),
+            'badgeNames': ['First Serial', 'Reviewer'],
+            'hideSpoilersByDefault': true,
+            'pushNotificationsEnabled': true,
+          });
 
-        for (final entry in freeSerialEntries) {
-          final bId = entry['bookId'] as String;
-          final cur = entry['currentIssue'] as int;
-          final tot = entry['totalIssues'] as int;
+          final freeSerialEntries = [
+            {
+              'bookId': frankMeta['bookId'] as String,
+              'status': 'subscribed',
+              'currentIssue': 2,
+              'unlockedIssuesCount': 2,
+              'totalIssues': frankMeta['totalIssues'] as int,
+              'isPaused': false,
+            },
+            {
+              'bookId': prideMeta['bookId'] as String,
+              'status': 'subscribed',
+              'currentIssue': 1,
+              'unlockedIssuesCount': 1,
+              'totalIssues': prideMeta['totalIssues'] as int,
+              'isPaused': false,
+            },
+            {
+              'bookId': draculaMeta['bookId'] as String,
+              'status': 'paused',
+              'currentIssue': 2,
+              'unlockedIssuesCount': 2,
+              'totalIssues': draculaMeta['totalIssues'] as int,
+              'isPaused': true,
+            },
+            {
+              'bookId': sherlockMeta['bookId'] as String,
+              'status': 'completed',
+              'currentIssue': sherlockMeta['totalIssues'] as int,
+              'unlockedIssuesCount': sherlockMeta['totalIssues'] as int,
+              'totalIssues': sherlockMeta['totalIssues'] as int,
+              'isPaused': false,
+            },
+          ];
 
-          await userDb
-              .collection('users')
-              .doc(uid)
-              .collection('serial_progress')
-              .doc(bId)
-              .set({
-                'bookId': bId,
-                'userId': uid,
-                'status': entry['status'],
-                'currentIssue': cur,
-                'unlockedIssuesCount': entry['unlockedIssuesCount'],
-                'totalIssues': tot,
-                'progress': cur / tot,
-                'isPaused': entry['isPaused'],
-                'intervalHours': 24,
-                'preferredDeliveryHour': 9,
-                'lastDeliveredAt': Timestamp.fromDate(
-                  now.subtract(const Duration(hours: 12)),
-                ),
-                'nextDeliveryAt': Timestamp.fromDate(
-                  now.add(const Duration(hours: 12)),
-                ),
-                'updatedAt': Timestamp.fromDate(now),
-              }, SetOptions(merge: true));
-        }
-
-        await userDb
-            .collection('users')
-            .doc(uid)
-            .collection('tbr_lists')
-            .doc('seed_tbr_free')
-            .set({
-              'name': 'Weekend Classics',
-              'bookIds': [
-                gatsbyMeta['bookId'] as String,
-                prideMeta['bookId'] as String,
-              ],
-              'createdAt': Timestamp.fromDate(
-                now.subtract(const Duration(days: 10)),
+          for (final entry in freeSerialEntries) {
+            final bId = entry['bookId'] as String;
+            final cur = entry['currentIssue'] as int;
+            final tot = entry['totalIssues'] as int;
+            await userDb
+                .collection('users')
+                .doc(uid)
+                .collection('serial_progress')
+                .doc(bId)
+                .set({
+              'bookId': bId,
+              'userId': uid,
+              'status': entry['status'],
+              'currentIssue': cur,
+              'unlockedIssuesCount': entry['unlockedIssuesCount'],
+              'totalIssues': tot,
+              'progress': cur / tot,
+              'isPaused': entry['isPaused'],
+              'intervalHours': 24,
+              'preferredDeliveryHour': 9,
+              'lastDeliveredAt': Timestamp.fromDate(
+                now.subtract(const Duration(hours: 12)),
               ),
-            }, SetOptions(merge: true));
+              'nextDeliveryAt': Timestamp.fromDate(
+                now.add(const Duration(hours: 12)),
+              ),
+              'updatedAt': Timestamp.fromDate(now),
+            });
+          }
 
-        for (final m in [
-          {'id': '2026_09', 'label': 'Sep', 'issuesRead': 4},
-          {'id': '2026_10', 'label': 'Oct', 'issuesRead': 7},
-          {'id': '2026_11', 'label': 'Nov', 'issuesRead': 9},
-          {'id': '2026_12', 'label': 'Dec', 'issuesRead': 5},
-        ]) {
           await userDb
               .collection('users')
               .doc(uid)
-              .collection('monthly_stats')
-              .doc(m['id'] as String)
+              .collection('tbr_lists')
+              .doc('seed_tbr_free')
               .set({
-                'label': m['label'],
-                'issuesRead': m['issuesRead'],
-              }, SetOptions(merge: true));
+            'name': 'Weekend Classics',
+            'bookIds': [
+              gatsbyMeta['bookId'] as String,
+              prideMeta['bookId'] as String,
+            ],
+            'createdAt': Timestamp.fromDate(
+              now.subtract(const Duration(days: 10)),
+            ),
+          });
+
+          for (final m in [
+            {'id': '2026_09', 'label': 'Sep', 'issuesRead': 4},
+            {'id': '2026_10', 'label': 'Oct', 'issuesRead': 7},
+            {'id': '2026_11', 'label': 'Nov', 'issuesRead': 9},
+            {'id': '2026_12', 'label': 'Dec', 'issuesRead': 5},
+          ]) {
+            await userDb
+                .collection('users')
+                .doc(uid)
+                .collection('monthly_stats')
+                .doc(m['id'] as String)
+                .set({
+              'label': m['label'],
+              'issuesRead': m['issuesRead'],
+            });
+          }
+
+          final notifCol =
+              userDb.collection('users').doc(uid).collection('notifications');
+          await notifCol.doc('seed_notif_1').set({
+            'title': 'New Discussion Post',
+            'body':
+                '$premiumUsername posted a new topic in Midnight Gothic Society',
+            'isRead': false,
+            'createdAt': Timestamp.fromDate(
+              now.subtract(const Duration(hours: 3)),
+            ),
+          });
+
+          await notifCol.doc('seed_notif_2').set({
+            'title': 'New Issue Delivered',
+            'body': 'Issue 2 of ${frankMeta['title']} is ready to read!',
+            'isRead': true,
+            'createdAt': Timestamp.fromDate(
+              now.subtract(const Duration(days: 1)),
+            ),
+          });
         }
-
-        final notifCol = userDb
-            .collection('users')
-            .doc(uid)
-            .collection('notifications');
-        await notifCol.doc('seed_notif_1').set({
-          'title': 'New Discussion Post',
-          'body':
-              '$premiumUsername posted a new topic in Midnight Gothic Society',
-          'isRead': false,
-          'createdAt': Timestamp.fromDate(
-            now.subtract(const Duration(hours: 3)),
-          ),
-        }, SetOptions(merge: true));
-
-        await notifCol.doc('seed_notif_2').set({
-          'title': 'New Issue Delivered',
-          'body': 'Issue 2 of ${frankMeta['title']} is ready to read!',
-          'isRead': true,
-          'createdAt': Timestamp.fromDate(
-            now.subtract(const Duration(days: 1)),
-          ),
-        }, SetOptions(merge: true));
 
         final frankId = frankMeta['bookId'] as String;
-        await userDb
+        final freeRevRef = userDb
             .collection('books')
             .doc(frankId)
             .collection('reviews')
-            .doc('seed_rev_free')
-            .set({
-              'reviewerId': uid,
-              'reviewerName': freeUsername,
-              'reviewText': 'SPOILER: In the final chapters the creature kills Elizabeth on her wedding night and Victor dies chasing him across the Arctic ice!',
-              'rating': 5,
-              'containsSpoiler': true,
-              'reactions': {'like': 2, 'heart': 0, 'wow': 3, 'smile': 0},
-              'createdAt': Timestamp.fromDate(
-                now.subtract(const Duration(days: 1)),
-              ),
-            }, SetOptions(merge: true));
+            .doc('seed_rev_free');
+        if (!(await freeRevRef.get()).exists) {
+          await freeRevRef.set({
+            'reviewerId': uid,
+            'reviewerName': freeUsername,
+            'reviewText':
+                'SPOILER: In the final chapters the creature kills Elizabeth on her wedding night and Victor dies chasing him across the Arctic ice!',
+            'rating': 5,
+            'containsSpoiler': true,
+            'reactions': {'like': 2, 'heart': 0, 'wow': 3, 'smile': 0},
+            'createdAt': Timestamp.fromDate(
+              now.subtract(const Duration(days: 1)),
+            ),
+          });
+        }
 
-        await userDb.collection('book_clubs').doc('seed_club_regency').set({
-          'name': 'Regency Tea & Chapters',
-          'hostId': uid,
-          'bookId': prideMeta['bookId'] as String,
-          'bookTitle': prideMeta['title'] as String,
-          'coverUrl': prideMeta['coverUrl'] as String,
-          'genre': 'Romance',
-          'maxParticipants': 15,
-          'deadline': Timestamp.fromDate(now.add(const Duration(days: 30))),
-          'isPrivate': false,
-          'isEnded': false,
-          'inviteCode': 'AUSTEN13',
-          'memberIds': [uid],
-          'createdAt': Timestamp.fromDate(
-            now.subtract(const Duration(days: 4)),
-          ),
-        }, SetOptions(merge: true));
+        if (!(await _bookClubExists(
+          userDb,
+          clubId: 'seed_club_regency',
+          inviteCode: 'AUSTEN13',
+        ))) {
+          await userDb.collection('book_clubs').doc('seed_club_regency').set({
+            'name': 'Regency Tea & Chapters',
+            'hostId': uid,
+            'bookId': prideMeta['bookId'] as String,
+            'bookTitle': prideMeta['title'] as String,
+            'coverUrl': prideMeta['coverUrl'] as String,
+            'genre': 'Romance',
+            'maxParticipants': 15,
+            'deadline': Timestamp.fromDate(now.add(const Duration(days: 30))),
+            'isPrivate': false,
+            'isEnded': false,
+            'inviteCode': 'AUSTEN13',
+            'memberIds': [uid],
+            'createdAt': Timestamp.fromDate(
+              now.subtract(const Duration(days: 4)),
+            ),
+          });
+        }
 
-        await userDb.collection('book_clubs').doc('seed_club_ended').set({
-          'name': 'Jazz Age Archive Club',
-          'hostId': uid,
-          'bookId': gatsbyMeta['bookId'] as String,
-          'bookTitle': gatsbyMeta['title'] as String,
-          'coverUrl': gatsbyMeta['coverUrl'] as String,
-          'genre': 'Classic',
-          'maxParticipants': 20,
-          'deadline': Timestamp.fromDate(now.subtract(const Duration(days: 2))),
-          'isPrivate': false,
-          'isEnded': true,
-          'inviteCode': 'GATSBY25',
-          'memberIds': [uid, premiumUid],
-          'createdAt': Timestamp.fromDate(
-            now.subtract(const Duration(days: 35)),
-          ),
-        }, SetOptions(merge: true));
+        if (!(await _bookClubExists(
+          userDb,
+          clubId: 'seed_club_ended',
+          inviteCode: 'GATSBY25',
+        ))) {
+          await userDb.collection('book_clubs').doc('seed_club_ended').set({
+            'name': 'Jazz Age Archive Club',
+            'hostId': uid,
+            'bookId': gatsbyMeta['bookId'] as String,
+            'bookTitle': gatsbyMeta['title'] as String,
+            'coverUrl': gatsbyMeta['coverUrl'] as String,
+            'genre': 'Classic',
+            'maxParticipants': 20,
+            'deadline':
+                Timestamp.fromDate(now.subtract(const Duration(days: 2))),
+            'isPrivate': false,
+            'isEnded': true,
+            'inviteCode': 'GATSBY25',
+            'memberIds': [uid, premiumUid],
+            'createdAt': Timestamp.fromDate(
+              now.subtract(const Duration(days: 35)),
+            ),
+          });
+        }
 
-        await userDb
+        final freeCommentRef = userDb
             .collection('book_clubs')
             .doc('seed_club_gothic')
             .collection('posts')
             .doc('seed_post_1')
             .collection('comments')
-            .doc('seed_comment_1')
-            .set({
-              'authorId': uid,
-              'authorName': freeUsername,
-              'replyToAuthor': null,
-              'bodyText': 'Definitely the creation—he was abandoned the moment he opened his eyes.',
-              'containsSpoiler': false,
-              'reactions': {'like': 2, 'heart': 1, 'wow': 0, 'smile': 0},
-              'createdAt': Timestamp.fromDate(
-                now.subtract(const Duration(hours: 14)),
-              ),
-            }, SetOptions(merge: true));
+            .doc('seed_comment_1');
+        if (!(await freeCommentRef.get()).exists) {
+          await freeCommentRef.set({
+            'authorId': uid,
+            'authorName': freeUsername,
+            'replyToAuthor': null,
+            'bodyText':
+                'Definitely the creation—he was abandoned the moment he opened his eyes.',
+            'containsSpoiler': false,
+            'reactions': {'like': 2, 'heart': 1, 'wow': 0, 'smile': 0},
+            'createdAt': Timestamp.fromDate(
+              now.subtract(const Duration(hours: 14)),
+            ),
+          });
+        }
       },
     );
 
-    // 3. Complete Premium User's Clubs, Posts, Spoiler Reply & Review
+    // 3. Complete Premium User's Clubs, Posts, Spoiler Reply & Review (guarded)
     await _runAsTestUser(
       email: premiumEmail,
       password: premiumPassword,
       displayName: 'Clara Oswald',
-      writeAsUser: (userDb, uid) async {
+      writeAsUser: (userDb, uid, _) async {
         final frankMeta = seededBooks[84] as Map;
         final sherlockMeta = seededBooks[1661] as Map;
         final frankId = frankMeta['bookId'] as String;
 
-        await userDb
+        final premRevRef = userDb
             .collection('books')
             .doc(frankId)
             .collection('reviews')
-            .doc('seed_rev_premium')
-            .set({
-              'reviewerId': uid,
-              'reviewerName': premiumUsername,
-              'reviewText': 'Incredible atmosphere and pacing in serial format—each installment ends on a chilling note.',
-              'rating': 5,
-              'containsSpoiler': false,
-              'reactions': {'like': 4, 'heart': 2, 'wow': 1, 'smile': 0},
-              'createdAt': Timestamp.fromDate(
-                now.subtract(const Duration(days: 3)),
-              ),
-            }, SetOptions(merge: true));
+            .doc('seed_rev_premium');
+        if (!(await premRevRef.get()).exists) {
+          await premRevRef.set({
+            'reviewerId': uid,
+            'reviewerName': premiumUsername,
+            'reviewText':
+                'Incredible atmosphere and pacing in serial format—each installment ends on a chilling note.',
+            'rating': 5,
+            'containsSpoiler': false,
+            'reactions': {'like': 4, 'heart': 2, 'wow': 1, 'smile': 0},
+            'createdAt': Timestamp.fromDate(
+              now.subtract(const Duration(days: 3)),
+            ),
+          });
+        }
 
-        await userDb.collection('book_clubs').doc('seed_club_gothic').set({
-          'name': 'Midnight Gothic Society',
-          'hostId': uid,
-          'bookId': frankId,
-          'bookTitle': frankMeta['title'] as String,
-          'coverUrl': frankMeta['coverUrl'] as String,
-          'genre': 'Gothic',
-          'maxParticipants': 25,
-          'deadline': Timestamp.fromDate(now.add(const Duration(days: 21))),
-          'isPrivate': false,
-          'isEnded': false,
-          'inviteCode': 'GOTHIC84',
-          'memberIds': [uid, freeUid],
-          'createdAt': Timestamp.fromDate(
-            now.subtract(const Duration(days: 7)),
-          ),
-        }, SetOptions(merge: true));
+        final gothicExists = await _bookClubExists(
+          userDb,
+          clubId: 'seed_club_gothic',
+          inviteCode: 'GOTHIC84',
+        );
+        if (!gothicExists) {
+          await userDb.collection('book_clubs').doc('seed_club_gothic').set({
+            'name': 'Midnight Gothic Society',
+            'hostId': uid,
+            'bookId': frankId,
+            'bookTitle': frankMeta['title'] as String,
+            'coverUrl': frankMeta['coverUrl'] as String,
+            'genre': 'Gothic',
+            'maxParticipants': 25,
+            'deadline': Timestamp.fromDate(now.add(const Duration(days: 21))),
+            'isPrivate': false,
+            'isEnded': false,
+            'inviteCode': 'GOTHIC84',
+            'memberIds': [uid, freeUid],
+            'createdAt': Timestamp.fromDate(
+              now.subtract(const Duration(days: 7)),
+            ),
+          });
 
-        await userDb.collection('book_clubs').doc('seed_club_private').set({
-          'name': 'Baker Street Secret Circle',
-          'hostId': uid,
-          'bookId': sherlockMeta['bookId'] as String,
-          'bookTitle': sherlockMeta['title'] as String,
-          'coverUrl': sherlockMeta['coverUrl'] as String,
-          'genre': 'Mystery',
-          'maxParticipants': 10,
-          'deadline': Timestamp.fromDate(now.add(const Duration(days: 14))),
-          'isPrivate': true,
-          'isEnded': false,
-          'inviteCode': 'BIBLIO2026',
-          'memberIds': [uid],
-          'createdAt': Timestamp.fromDate(
-            now.subtract(const Duration(days: 2)),
-          ),
-        }, SetOptions(merge: true));
+          final gothicPostsRef = userDb
+              .collection('book_clubs')
+              .doc('seed_club_gothic')
+              .collection('posts');
 
-        final gothicPostsRef = userDb
-            .collection('book_clubs')
-            .doc('seed_club_gothic')
-            .collection('posts');
+          await gothicPostsRef.doc('seed_post_1').set({
+            'clubId': 'seed_club_gothic',
+            'authorId': uid,
+            'authorName': premiumUsername,
+            'authorAvatarUrl': null,
+            'bodyText':
+                'Welcome to Issue 2! Do you sympathize more with Victor or his creation so far?',
+            'containsSpoiler': false,
+            'reactions': {'like': 3, 'heart': 2, 'wow': 0, 'smile': 1},
+            'commentCount': 2,
+            'createdAt': Timestamp.fromDate(
+              now.subtract(const Duration(hours: 18)),
+            ),
+          });
 
-        await gothicPostsRef.doc('seed_post_1').set({
-          'clubId': 'seed_club_gothic',
-          'authorId': uid,
-          'authorName': premiumUsername,
-          'authorAvatarUrl': null,
-          'bodyText': 'Welcome to Issue 2! Do you sympathize more with Victor or his creation so far?',
-          'containsSpoiler': false,
-          'reactions': {'like': 3, 'heart': 2, 'wow': 0, 'smile': 1},
-          'commentCount': 2,
-          'createdAt': Timestamp.fromDate(
-            now.subtract(const Duration(hours: 18)),
-          ),
-        }, SetOptions(merge: true));
+          await gothicPostsRef
+              .doc('seed_post_1')
+              .collection('comments')
+              .doc('seed_comment_2')
+              .set({
+            'authorId': uid,
+            'authorName': premiumUsername,
+            'replyToAuthor': freeUsername,
+            'bodyText':
+                'SPOILER: Wait until he demands Victor build him a female companion and then murders Clerval!',
+            'containsSpoiler': true,
+            'reactions': {'like': 1, 'heart': 0, 'wow': 2, 'smile': 0},
+            'createdAt': Timestamp.fromDate(
+              now.subtract(const Duration(hours: 10)),
+            ),
+          });
 
-        await gothicPostsRef
-            .doc('seed_post_1')
-            .collection('comments')
-            .doc('seed_comment_2')
-            .set({
-              'authorId': uid,
-              'authorName': premiumUsername,
-              'replyToAuthor': freeUsername,
-              'bodyText': 'SPOILER: Wait until he demands Victor build him a female companion and then murders Clerval!',
-              'containsSpoiler': true,
-              'reactions': {'like': 1, 'heart': 0, 'wow': 2, 'smile': 0},
-              'createdAt': Timestamp.fromDate(
-                now.subtract(const Duration(hours: 10)),
-              ),
-            }, SetOptions(merge: true));
+          await gothicPostsRef.doc('seed_post_2').set({
+            'clubId': 'seed_club_gothic',
+            'authorId': uid,
+            'authorName': premiumUsername,
+            'authorAvatarUrl': null,
+            'bodyText':
+                'SPOILER THREAD: Let us discuss the ending on Walton’s ship in the Arctic!',
+            'containsSpoiler': true,
+            'reactions': {'like': 1, 'heart': 0, 'wow': 4, 'smile': 0},
+            'commentCount': 0,
+            'createdAt': Timestamp.fromDate(
+              now.subtract(const Duration(hours: 4)),
+            ),
+          });
+        }
 
-        await gothicPostsRef.doc('seed_post_2').set({
-          'clubId': 'seed_club_gothic',
-          'authorId': uid,
-          'authorName': premiumUsername,
-          'authorAvatarUrl': null,
-          'bodyText': 'SPOILER THREAD: Let us discuss the ending on Walton’s ship in the Arctic!',
-          'containsSpoiler': true,
-          'reactions': {'like': 1, 'heart': 0, 'wow': 4, 'smile': 0},
-          'commentCount': 0,
-          'createdAt': Timestamp.fromDate(
-            now.subtract(const Duration(hours: 4)),
-          ),
-        }, SetOptions(merge: true));
+        if (!(await _bookClubExists(
+          userDb,
+          clubId: 'seed_club_private',
+          inviteCode: 'BIBLIO2026',
+        ))) {
+          await userDb.collection('book_clubs').doc('seed_club_private').set({
+            'name': 'Baker Street Secret Circle',
+            'hostId': uid,
+            'bookId': sherlockMeta['bookId'] as String,
+            'bookTitle': sherlockMeta['title'] as String,
+            'coverUrl': sherlockMeta['coverUrl'] as String,
+            'genre': 'Mystery',
+            'maxParticipants': 10,
+            'deadline': Timestamp.fromDate(now.add(const Duration(days: 14))),
+            'isPrivate': true,
+            'isEnded': false,
+            'inviteCode': 'BIBLIO2026',
+            'memberIds': [uid],
+            'createdAt': Timestamp.fromDate(
+              now.subtract(const Duration(days: 2)),
+            ),
+          });
+        }
       },
     );
   }

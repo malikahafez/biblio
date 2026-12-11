@@ -1,3 +1,5 @@
+import 'package:biblio/services/google_drive_media_service.dart';
+import 'package:biblio/services/serial_importer_and_delivery_service.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -6,6 +8,7 @@ import '../../services/auth_firestore_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/discovery_widgets.dart';
 import '../../widgets/page_top_bar.dart';
+import '../../widgets/custom_epub_import_sheet.dart';
 
 class ExploreScreen extends StatefulWidget {
   final int initialTabIndex; // 0 = Serials, 1 = Book Clubs
@@ -37,6 +40,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
   String _searchQuery = '';
   String? _activeCollectionTitle;
   bool _activeCollectionIsClub = false;
+  bool _isImportingEpub = false;
 
   @override
   void initState() {
@@ -58,34 +62,53 @@ class _ExploreScreenState extends State<ExploreScreen> {
     });
   }
 
-  void _handleAddYourBookTap() {
-    if (widget.isPremiumUser) {
-      widget.onUploadEpub?.call();
-    } else {
-      showDialog(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Premium Feature'),
-          content: const Text(
-            'Uploading and serializing your own .epub files is available for Premium subscribers.',
+  Future<void> _onImportCustomEpubPressed({
+  required String uid,
+  required bool isPremiumUser,
+}) async {
+  if (!isPremiumUser) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Premium Feature'),
+        content: const Text(
+          'Uploading and serializing your own .epub files into weekly issues is exclusive to Biblio Premium members.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Close'),
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Close'),
-            ),
+          if (widget.onPromptUpgrade != null)
             ElevatedButton(
               onPressed: () {
                 Navigator.pop(ctx);
-                widget.onPromptUpgrade?.call();
+                widget.onPromptUpgrade!.call();
               },
               child: const Text('Learn More'),
             ),
-          ],
-        ),
-      );
-    }
+        ],
+      ),
+    );
+    return;
   }
+
+  final imported = await CustomEpubImportSheet.show(
+    context,
+    uid: uid,
+    isPremiumUser: isPremiumUser,
+  );
+
+  if (imported != null && mounted) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Serialized "${imported.title}" into ${imported.totalIssues} issues!',
+        ),
+      ),
+    );
+  }
+}
 
   List _buildGenreItems({
     required bool isSerialsTab,
@@ -164,26 +187,28 @@ class _ExploreScreenState extends State<ExploreScreen> {
         }).toList();
       } else {
         final target = collectionTitle.toLowerCase();
-        return sortedBooks.where((item) {
-          final b = item as BookModel;
-          return b.genres.any((g) => g.toLowerCase() == target);
-        }).map((item) {
-          final b = item as BookModel;
-          return TrendingItemData(
-            id: b.id,
-            title: b.title,
-            imageUrl: b.coverUrl,
-          );
-        }).toList();
+        return sortedBooks
+            .where((item) {
+              final b = item as BookModel;
+              return b.genres.any((g) => g.toLowerCase() == target);
+            })
+            .map((item) {
+              final b = item as BookModel;
+              return TrendingItemData(
+                id: b.id,
+                title: b.title,
+                imageUrl: b.coverUrl,
+              );
+            })
+            .toList();
       }
     } else {
       final sortedClubs = List.from(clubs);
       if (collectionTitle == 'Popular Book Clubs') {
         sortedClubs.sort(
-          (a, b) => (b as BookClubModel)
-              .memberIds
-              .length
-              .compareTo((a as BookClubModel).memberIds.length),
+          (a, b) => (b as BookClubModel).memberIds.length.compareTo(
+            (a as BookClubModel).memberIds.length,
+          ),
         );
         return sortedClubs.map((item) {
           final c = item as BookClubModel;
@@ -195,9 +220,9 @@ class _ExploreScreenState extends State<ExploreScreen> {
         }).toList();
       } else if (collectionTitle == 'New Book Clubs') {
         sortedClubs.sort(
-          (a, b) => (b as BookClubModel)
-              .createdAt
-              .compareTo((a as BookClubModel).createdAt),
+          (a, b) => (b as BookClubModel).createdAt.compareTo(
+            (a as BookClubModel).createdAt,
+          ),
         );
         return sortedClubs.map((item) {
           final c = item as BookClubModel;
@@ -222,17 +247,20 @@ class _ExploreScreenState extends State<ExploreScreen> {
         }).toList();
       } else {
         final target = collectionTitle.toLowerCase();
-        return sortedClubs.where((item) {
-          final c = item as BookClubModel;
-          return (c.genre ?? '').toLowerCase() == target;
-        }).map((item) {
-          final c = item as BookClubModel;
-          return TrendingItemData(
-            id: c.id,
-            title: c.name,
-            imageUrl: c.coverUrl,
-          );
-        }).toList();
+        return sortedClubs
+            .where((item) {
+              final c = item as BookClubModel;
+              return (c.genre ?? '').toLowerCase() == target;
+            })
+            .map((item) {
+              final c = item as BookClubModel;
+              return TrendingItemData(
+                id: c.id,
+                title: c.name,
+                imageUrl: c.coverUrl,
+              );
+            })
+            .toList();
       }
     }
   }
@@ -337,6 +365,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
     final isSerialsTab = _selectedTab == 0;
     final isShowingResultsPage =
         _searchQuery.isNotEmpty || _activeCollectionTitle != null;
+    final uid = authService.currentFirebaseUser?.uid ?? '';
 
     return StreamBuilder(
       stream: authService.streamBooks(),
@@ -354,7 +383,9 @@ class _ExploreScreenState extends State<ExploreScreen> {
                 final ba = a as BookModel;
                 final bb = b as BookModel;
                 final countCmp = bb.ratingCount.compareTo(ba.ratingCount);
-                return countCmp != 0 ? countCmp : bb.rating.compareTo(ba.rating);
+                return countCmp != 0
+                    ? countCmp
+                    : bb.rating.compareTo(ba.rating);
               });
             final trendingSerials = rankedBooks.take(6).map((item) {
               final b = item as BookModel;
@@ -368,10 +399,9 @@ class _ExploreScreenState extends State<ExploreScreen> {
             // Trending book clubs sorted by member count
             final rankedClubs = List.from(allClubs)
               ..sort(
-                (a, b) => (b as BookClubModel)
-                    .memberIds
-                    .length
-                    .compareTo((a as BookClubModel).memberIds.length),
+                (a, b) => (b as BookClubModel).memberIds.length.compareTo(
+                  (a as BookClubModel).memberIds.length,
+                ),
               );
             final trendingClubs = rankedClubs.take(6).map((item) {
               final c = item as BookClubModel;
@@ -393,33 +423,41 @@ class _ExploreScreenState extends State<ExploreScreen> {
               resultsAreClubs = !isSerialsTab;
 
               if (isSerialsTab) {
-                resultsItems = allBooks.where((item) {
-                  final b = item as BookModel;
-                  return b.title.toLowerCase().contains(queryLower) ||
-                      b.author.toLowerCase().contains(queryLower) ||
-                      b.genres.any((g) => g.toLowerCase().contains(queryLower));
-                }).map((item) {
-                  final b = item as BookModel;
-                  return TrendingItemData(
-                    id: b.id,
-                    title: b.title,
-                    imageUrl: b.coverUrl,
-                  );
-                }).toList();
+                resultsItems = allBooks
+                    .where((item) {
+                      final b = item as BookModel;
+                      return b.title.toLowerCase().contains(queryLower) ||
+                          b.author.toLowerCase().contains(queryLower) ||
+                          b.genres.any(
+                            (g) => g.toLowerCase().contains(queryLower),
+                          );
+                    })
+                    .map((item) {
+                      final b = item as BookModel;
+                      return TrendingItemData(
+                        id: b.id,
+                        title: b.title,
+                        imageUrl: b.coverUrl,
+                      );
+                    })
+                    .toList();
               } else {
-                resultsItems = allClubs.where((item) {
-                  final c = item as BookClubModel;
-                  return c.name.toLowerCase().contains(queryLower) ||
-                      c.bookTitle.toLowerCase().contains(queryLower) ||
-                      (c.genre ?? '').toLowerCase().contains(queryLower);
-                }).map((item) {
-                  final c = item as BookClubModel;
-                  return TrendingItemData(
-                    id: c.id,
-                    title: c.name,
-                    imageUrl: c.coverUrl,
-                  );
-                }).toList();
+                resultsItems = allClubs
+                    .where((item) {
+                      final c = item as BookClubModel;
+                      return c.name.toLowerCase().contains(queryLower) ||
+                          c.bookTitle.toLowerCase().contains(queryLower) ||
+                          (c.genre ?? '').toLowerCase().contains(queryLower);
+                    })
+                    .map((item) {
+                      final c = item as BookClubModel;
+                      return TrendingItemData(
+                        id: c.id,
+                        title: c.name,
+                        imageUrl: c.coverUrl,
+                      );
+                    })
+                    .toList();
               }
             } else if (_activeCollectionTitle != null) {
               resultsHeading = _activeCollectionTitle!;
@@ -587,9 +625,19 @@ class _ExploreScreenState extends State<ExploreScreen> {
                                                   ),
                                                 ),
                                                 DiscoveryActionTile(
-                                                  icon: Icons.add,
-                                                  title: 'Add your book',
-                                                  onTap: _handleAddYourBookTap,
+                                                  icon: _isImportingEpub
+                                                      ? Icons
+                                                            .hourglass_top_rounded
+                                                      : Icons.add,
+                                                  title: _isImportingEpub
+                                                      ? 'Importing EPUB...'
+                                                      : 'Add your book',
+                                                  onTap: () =>
+                                                      _onImportCustomEpubPressed(
+                                                        uid: uid,
+                                                        isPremiumUser: widget
+                                                            .isPremiumUser,
+                                                      ),
                                                 ),
                                               ]
                                             : [

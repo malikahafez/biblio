@@ -30,16 +30,15 @@ class _GoogleAuthClient extends http.BaseClient {
 class GoogleDriveMediaService {
   static const String _dedicatedFolderName = 'BiblioAppMedia';
   static const String _folderMime = 'application/vnd.google-apps.folder';
-  static const int _maxUploadBytes = 5 * 1024 * 1024; // 5 MB limit
+  static const int _maxUploadBytes = 5 * 1024 * 1024; // 5 MB image limit
+  static const int _maxEpubUploadBytes = 25 * 1024 * 1024; // 25 MB EPUB limit
 
   final GoogleSignIn _googleSignIn;
   final ImagePicker _picker;
   String? _cachedFolderId;
 
-  GoogleDriveMediaService({
-    GoogleSignIn? googleSignIn,
-    ImagePicker? picker,
-  })  : _googleSignIn = googleSignIn ??
+  GoogleDriveMediaService({GoogleSignIn? googleSignIn, ImagePicker? picker})
+      : _googleSignIn = googleSignIn ??
             GoogleSignIn.standard(
               scopes: <String>[g_api.DriveApi.driveFileScope],
             ),
@@ -49,15 +48,14 @@ class GoogleDriveMediaService {
   Future<g_api.DriveApi> _getDriveApi() async {
     GoogleSignInAccount? account =
         _googleSignIn.currentUser ?? await _googleSignIn.signInSilently();
-
     account ??= await _googleSignIn.signIn();
     if (account == null) {
       throw StateError('Google Drive sign-in was cancelled by the user.');
     }
 
-    final bool hasScope = await _googleSignIn.requestScopes(
-      <String>[g_api.DriveApi.driveFileScope],
-    );
+    final bool hasScope = await _googleSignIn.requestScopes(<String>[
+      g_api.DriveApi.driveFileScope,
+    ]);
     if (!hasScope) {
       throw StateError('Google Drive file permission was not granted.');
     }
@@ -117,7 +115,6 @@ class GoogleDriveMediaService {
     final List<g_api.File> folders = found.files ?? <g_api.File>[];
     if (folders.isNotEmpty && folders.first.id != null) {
       _cachedFolderId = folders.first.id!;
-      // Clean up any accidental duplicate folders beyond the primary one
       for (int i = 1; i < folders.length; i++) {
         final dupId = folders[i].id;
         if (dupId != null) {
@@ -151,9 +148,11 @@ class GoogleDriveMediaService {
     required Uint8List bytes,
     required String mimeType,
     required bool makePubliclyReadable,
+    int maxBytes = _maxUploadBytes,
   }) async {
-    if (bytes.lengthInBytes > _maxUploadBytes) {
-      throw ArgumentError('Image exceeds the 5 MB upload limit.');
+    if (bytes.lengthInBytes > maxBytes) {
+      final limitMb = (maxBytes / (1024 * 1024)).round();
+      throw ArgumentError('File exceeds the $limitMb MB upload limit.');
     }
 
     final String safeName = deterministicFileName.replaceAll("'", "\\'");
@@ -172,9 +171,7 @@ class GoogleDriveMediaService {
     );
 
     late final String fileId;
-
     if (matches.isNotEmpty && matches.first.id != null) {
-      // Overwrite existing file in-place to prevent file multiplication
       fileId = matches.first.id!;
       final g_api.File updateMeta = g_api.File()
         ..name = deterministicFileName
@@ -187,7 +184,6 @@ class GoogleDriveMediaService {
         $fields: 'id',
       );
 
-      // Delete any stray duplicates with the same deterministic name
       for (int i = 1; i < matches.length; i++) {
         final dupId = matches[i].id;
         if (dupId != null) {
@@ -233,7 +229,6 @@ class GoogleDriveMediaService {
     ImageSource source = ImageSource.gallery,
   }) async {
     if (uid.isEmpty) return null;
-
     final XFile? picked = await _picker.pickImage(
       source: source,
       maxWidth: 600,
@@ -264,7 +259,6 @@ class GoogleDriveMediaService {
     ImageSource source = ImageSource.gallery,
   }) async {
     if (clubId.isEmpty) return null;
-
     final XFile? picked = await _picker.pickImage(
       source: source,
       maxWidth: 1200,
@@ -289,6 +283,27 @@ class GoogleDriveMediaService {
     return buildDirectViewUrl(fileId);
   }
 
+  /// Uploads or updates a custom EPUB file in BiblioAppMedia and returns a direct download URL.
+  Future<String> uploadCustomEpubFile({
+    required String uid,
+    required String serialSlug,
+    required Uint8List epubBytes,
+  }) async {
+    final g_api.DriveApi driveApi = await _getDriveApi();
+    final String folderId = await _ensureDedicatedFolder(driveApi);
+    final String fileId = await _upsertDriveFile(
+      driveApi: driveApi,
+      folderId: folderId,
+      deterministicFileName: 'epub_${uid}_$serialSlug.epub',
+      bytes: epubBytes,
+      mimeType: 'application/epub+zip',
+      makePubliclyReadable: false,
+      maxBytes: _maxEpubUploadBytes,
+    );
+
+    return 'https://drive.google.com/uc?export=download&id=$fileId';
+  }
+
   /// Encrypts sensitive bytes with AES-GCM-256 and uploads privately to BiblioAppMedia.
   Future<String> uploadEncryptedPrivateFile({
     required String fileName,
@@ -300,14 +315,12 @@ class GoogleDriveMediaService {
     final keyHash = await hashAlgo.hash(utf8.encode(passphrase));
     final secretKey = SecretKey(keyHash.bytes);
     final nonce = algorithm.newNonce();
-
     final secretBox = await algorithm.encrypt(
       plainBytes,
       secretKey: secretKey,
       nonce: nonce,
     );
 
-    // Pack: [12-byte nonce] + [16-byte MAC] + [ciphertext]
     final packed = BytesBuilder()
       ..add(secretBox.nonce)
       ..add(secretBox.mac.bytes)
@@ -342,6 +355,7 @@ class GoogleDriveMediaService {
     await for (final chunk in response.stream) {
       builder.add(chunk);
     }
+
     final Uint8List packed = builder.toBytes();
     if (packed.length < 28) return null;
 
@@ -352,12 +366,9 @@ class GoogleDriveMediaService {
     final algorithm = AesGcm.with256bits();
     final keyHash = await Sha256().hash(utf8.encode(passphrase));
     final secretKey = SecretKey(keyHash.bytes);
-
     final secretBox = SecretBox(cipherText, nonce: nonce, mac: mac);
-    final clearBytes = await algorithm.decrypt(
-      secretBox,
-      secretKey: secretKey,
-    );
+    final clearBytes = await algorithm.decrypt(secretBox, secretKey: secretKey);
+
     return Uint8List.fromList(clearBytes);
   }
 }

@@ -180,10 +180,72 @@ class AuthFirestoreService {
 
   // --- Books (ready for Gutendex population) ---
 
-  Stream<List<BookModel>> streamBooks() {
-    return _booksCol.snapshots().map(
-      (snap) => snap.docs.map(BookModel.fromSnapshot).toList(),
-    );
+  Stream<List<BookModel>> streamBooks({bool includePrivateOwned = true}) {
+    final currentUid = currentFirebaseUser?.uid ?? '';
+
+    final publicBooksStream = _booksCol
+        .where('isPrivate', isEqualTo: false)
+        .snapshots()
+        .map(
+          (snap) => snap.docs
+              .map((doc) => BookModel.fromSnapshot(doc))
+              .toList(),
+        )
+        .handleError((_) => <BookModel>[]);
+
+    if (!includePrivateOwned || currentUid.isEmpty) {
+      return publicBooksStream;
+    }
+
+    final ownedPrivateStream = _booksCol
+        .where('importedByUid', isEqualTo: currentUid)
+        .snapshots()
+        .map(
+          (snap) => snap.docs
+              .map((doc) => BookModel.fromSnapshot(doc))
+              .toList(),
+        )
+        .handleError((_) => <BookModel>[]);
+
+    // Merge public catalog books and user's private custom EPUBs cleanly
+    return Stream<List<BookModel>>.multi((controller) {
+      List<BookModel> latestPublic = const [];
+      List<BookModel> latestOwned = const [];
+
+      void emitMerged() {
+        final byId = <String, BookModel>{};
+        for (final b in latestPublic) {
+          byId[b.id] = b;
+        }
+        for (final b in latestOwned) {
+          byId[b.id] = b;
+        }
+        if (!controller.isClosed) {
+          controller.add(byId.values.toList());
+        }
+      }
+
+      final sub1 = publicBooksStream.listen(
+        (list) {
+          latestPublic = list;
+          emitMerged();
+        },
+        onError: (_) => emitMerged(),
+      );
+
+      final sub2 = ownedPrivateStream.listen(
+        (list) {
+          latestOwned = list;
+          emitMerged();
+        },
+        onError: (_) => emitMerged(),
+      );
+
+      controller.onCancel = () async {
+        await sub1.cancel();
+        await sub2.cancel();
+      };
+    });
   }
 
   Future<void> upsertBook(BookModel book) {

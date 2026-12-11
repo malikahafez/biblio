@@ -1,11 +1,34 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../models/app_models.dart';
-import '../models/serial_issue_model.dart';
 import 'gutendex_service.dart';
 import 'serial_cache_service.dart';
 import 'serial_splitter_service.dart';
+
+import 'dart:typed_data';
+
+import 'package:epubx/epubx.dart';
+import 'package:file_picker/file_picker.dart';
+
+import 'google_drive_media_service.dart';
+
+class CustomEpubImportResult {
+  final String bookId;
+  final String title;
+  final String author;
+  final int totalIssues;
+  final String driveFileUrl;
+
+  const CustomEpubImportResult({
+    required this.bookId,
+    required this.title,
+    required this.author,
+    required this.totalIssues,
+    required this.driveFileUrl,
+  });
+}
 
 class OfflineIssueUnavailableException implements Exception {
   final String message;
@@ -13,6 +36,26 @@ class OfflineIssueUnavailableException implements Exception {
 
   @override
   String toString() => message;
+}
+
+class EpubUploadCancelledException implements Exception {
+  @override
+  String toString() => 'EPUB import was cancelled.';
+}
+
+class EpubUploadCancellationToken {
+  bool _isCancelled = false;
+  bool get isCancelled => _isCancelled;
+
+  void cancel() {
+    _isCancelled = true;
+  }
+
+  void throwIfCancelled() {
+    if (_isCancelled) {
+      throw EpubUploadCancelledException();
+    }
+  }
 }
 
 class SerialImporterAndDeliveryService {
@@ -218,11 +261,35 @@ class SerialImporterAndDeliveryService {
     return importedCount;
   }
 
+  void _assertBookAccess(DocumentSnapshot bookDoc, String? requesterUid) {
+    if (!bookDoc.exists || bookDoc.data() == null) {
+      throw Exception('Book ${bookDoc.id} not found on server.');
+    }
+    final data = bookDoc.data() as Map<String, dynamic>;
+    final isPrivate = (data['isPrivate'] as bool?) ??
+        (data['isCustomImport'] as bool?) ??
+        false;
+    if (!isPrivate) return;
+
+    final ownerUid = (data['importedByUid'] as String?) ?? '';
+    final effectiveUid =
+        requesterUid ?? FirebaseAuth.instance.currentUser?.uid ?? '';
+    if (effectiveUid.isEmpty || ownerUid != effectiveUid) {
+      throw StateError(
+        'Access denied: this custom serialized book is private to its uploader.',
+      );
+    }
+  }
+
   /// Downloads a single issue from Firestore and saves it in local Hive cache.
   Future<SerialIssueModel> downloadIssueToCache({
     required String bookId,
     required int issueNumber,
+    String? uid,
   }) async {
+    final bookDoc = await _booksCol.doc(bookId).get();
+    _assertBookAccess(bookDoc, uid);
+
     final cached = _cache.getCachedIssue(bookId, issueNumber);
     if (cached != null) return cached;
 
@@ -231,19 +298,14 @@ class SerialImporterAndDeliveryService {
         .collection('issues')
         .doc('issue_$issueNumber')
         .get();
-
     if (!doc.exists || doc.data() == null) {
       throw Exception('Issue $issueNumber for $bookId not found on server.');
     }
-
     final issue = SerialIssueModel.fromSnapshot(doc);
     await _cache.cacheDownloadedIssue(issue);
     return issue;
   }
 
-  /// 2. Subscribes to a serial:
-  /// - Immediately downloads Issue 1 into local cache.
-  /// - Schedules consecutive issues daily (24h) by default, or custom schedule if premium.
   Future<SerialSubscriptionSchedule> subscribeToSerial({
     required String uid,
     required String bookId,
@@ -251,6 +313,10 @@ class SerialImporterAndDeliveryService {
     int? customIntervalHours,
     int? customDeliveryHour,
   }) async {
+    final bookDoc = await _booksCol.doc(bookId).get();
+    _assertBookAccess(bookDoc, uid);
+    final book = BookModel.fromSnapshot(bookDoc);
+
     if (!isPremiumUser) {
       final existingSnap = await FirebaseFirestore.instance
           .collection('users')
@@ -261,7 +327,6 @@ class SerialImporterAndDeliveryService {
         final status = (d.data()['status'] as String?) ?? 'subscribed';
         return d.id != bookId && status != 'completed';
       }).length;
-
       if (activeCount >= FreemiumLimits.maxFreeActiveSerials) {
         throw Exception(
           'Free accounts can subscribe to up to ${FreemiumLimits.maxFreeActiveSerials} active serials at once. Upgrade to Premium for unlimited serials.',
@@ -269,18 +334,17 @@ class SerialImporterAndDeliveryService {
       }
     }
 
-    final bookDoc = await _booksCol.doc(bookId).get();
-    final book = BookModel.fromSnapshot(bookDoc);
-
     // Download Issue 1 immediately on subscribe
-    await downloadIssueToCache(bookId: bookId, issueNumber: 1);
+    await downloadIssueToCache(
+      bookId: bookId,
+      issueNumber: 1,
+      uid: uid,
+    );
 
     final useCustom =
-        isPremiumUser &&
-        (customIntervalHours != null || customDeliveryHour != null);
+        isPremiumUser && (customIntervalHours != null || customDeliveryHour != null);
     final intervalHours = useCustom ? (customIntervalHours ?? 24) : 24;
     final deliveryHour = useCustom ? (customDeliveryHour ?? 9) : 9;
-
     final now = DateTime.now();
     final nextDelivery = _computeNextDelivery(
       from: now,
@@ -485,5 +549,361 @@ class SerialImporterAndDeliveryService {
       'isPaused': isPaused,
       'updatedAt': now,
     }, SetOptions(merge: true));
+  }
+
+  // Inside SerialImporterAndDeliveryService:
+  Future<CustomEpubImportResult?> pickAndSerializeCustomEpub({
+    required String uid,
+    required bool isPremiumUser,
+    required GoogleDriveMediaService driveService,
+    String? customTitle,
+    String? customAuthor,
+    int chaptersPerIssue = 1,
+  }) async {
+    // 1. Strict client + Firestore Premium gate
+    if (!isPremiumUser) {
+      throw StateError(
+        'Custom EPUB serialization is a Biblio Premium feature.',
+      );
+    }
+    final userDoc = await FirebaseFirestore.instance
+        .collection('users')
+        .doc(uid)
+        .get();
+    final status = userDoc.data()?['subscriptionStatus'] as String? ?? 'free';
+    if (status != 'premium') {
+      throw StateError(
+        'Upgrade to Biblio Premium to import and serialize custom EPUB files.',
+      );
+    }
+
+    // 2. Pick .epub file and read bytes via PlatformFile.readAsBytes()
+    final files = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['epub'],
+    );
+    if (files.isEmpty) return null;
+
+    final pickedFile = files.single;
+    final Uint8List bytes = await pickedFile.readAsBytes();
+    if (bytes.isEmpty) {
+      throw Exception('Could not read bytes from the selected EPUB file.');
+    }
+
+    // 3. Parse EPUB metadata & split chapters into serialized issues
+    final epubBook = await EpubReader.readBook(bytes);
+    final fallbackTitle = pickedFile.name.replaceAll(
+      RegExp(r'\.epub$', caseSensitive: false),
+      '',
+    );
+    final resolvedTitle = (customTitle?.trim().isNotEmpty ?? false)
+        ? customTitle!.trim()
+        : ((epubBook.Title?.trim().isNotEmpty ?? false)
+              ? epubBook.Title!.trim()
+              : fallbackTitle);
+    final resolvedAuthor = (customAuthor?.trim().isNotEmpty ?? false)
+        ? customAuthor!.trim()
+        : ((epubBook.Author?.trim().isNotEmpty ?? false)
+              ? epubBook.Author!.trim()
+              : 'Custom Import');
+
+    final rawChapters = epubBook.Chapters ?? const <EpubChapter>[];
+    final List serializedIssues = [];
+
+    if (rawChapters.isEmpty) {
+      final htmlEntries = epubBook.Content?.Html?.entries.toList() ?? const [];
+      for (int i = 0; i < htmlEntries.length; i++) {
+        final plainText = _stripHtmlTags(htmlEntries[i].value.Content ?? '');
+        if (plainText.trim().isEmpty) continue;
+        serializedIssues.add({
+          'issueNumber': serializedIssues.length + 1,
+          'title': 'Issue ${serializedIssues.length + 1}',
+          'content': plainText.trim(),
+        });
+      }
+    } else {
+      final step = chaptersPerIssue < 1 ? 1 : chaptersPerIssue;
+      for (int i = 0; i < rawChapters.length; i += step) {
+        final chunk = rawChapters.sublist(
+          i,
+          (i + step) > rawChapters.length ? rawChapters.length : (i + step),
+        );
+        final issueNum = serializedIssues.length + 1;
+        final issueTitle = chunk.first.Title?.trim().isNotEmpty == true
+            ? chunk.first.Title!.trim()
+            : 'Issue $issueNum';
+        final combinedText = chunk
+            .map((ch) => _stripHtmlTags(ch.HtmlContent ?? ''))
+            .where((t) => t.trim().isNotEmpty)
+            .join('\n\n---\n\n');
+
+        serializedIssues.add({
+          'issueNumber': issueNum,
+          'title': issueTitle,
+          'content': combinedText.isEmpty ? '(Empty chapter)' : combinedText,
+        });
+      }
+    }
+
+    if (serializedIssues.isEmpty) {
+      throw Exception('No readable text chapters were found in this EPUB.');
+    }
+
+    // 4. Upload source .epub file to Google Drive
+    final slug = resolvedTitle
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '_')
+        .replaceAll(RegExp(r'^_|_$'), '');
+    final driveUrl = await driveService.uploadCustomEpubFile(
+      uid: uid,
+      serialSlug: slug.isEmpty
+          ? '${DateTime.now().millisecondsSinceEpoch}'
+          : slug,
+      epubBytes: bytes,
+    );
+
+    // 5. Persist BookModel + serialized issues subcollection in Firestore
+    final firestore = FirebaseFirestore.instance;
+    final bookRef = firestore.collection('books').doc();
+    final now = DateTime.now();
+
+    await bookRef.set({
+      'title': resolvedTitle,
+      'author': resolvedAuthor,
+      'releaseYear': now.year,
+      'totalIssues': serializedIssues.length,
+      'summary': 'Private custom serialized EPUB.',
+      'sourceEpubUrl': driveUrl,
+      'importedByUid': uid,
+      'isCustomImport': true,
+      'isPrivate': true,
+      'rating': 0.0,
+      'ratingCount': 0,
+      'createdAt': Timestamp.fromDate(now),
+    });
+
+    final batch = firestore.batch();
+    for (final issue in serializedIssues) {
+      final issueNum = issue['issueNumber'] as int;
+      final issueRef = bookRef.collection('issues').doc('$issueNum');
+      batch.set(issueRef, {
+        'issueNumber': issueNum,
+        'title': issue['title'],
+        'content': issue['content'],
+        'releaseDate': Timestamp.fromDate(now),
+      });
+    }
+    await batch.commit();
+
+    // 6. Auto-subscribe the Premium user so Issue 1 appears in their Library immediately
+    await subscribeToSerial(uid: uid, bookId: bookRef.id, isPremiumUser: true);
+
+    return CustomEpubImportResult(
+      bookId: bookRef.id,
+      title: resolvedTitle,
+      author: resolvedAuthor,
+      totalIssues: serializedIssues.length,
+      driveFileUrl: driveUrl,
+    );
+  }
+
+  Future<CustomEpubImportResult> serializeAndUploadPickedEpub({
+    required String uid,
+    required bool isPremiumUser,
+    required PlatformFile pickedFile,
+    required GoogleDriveMediaService driveService,
+    required EpubUploadCancellationToken cancelToken,
+    required ValueChanged<String> onStageChanged,
+    String? customTitle,
+    String? customAuthor,
+    int chaptersPerIssue = 1,
+  }) async {
+    cancelToken.throwIfCancelled();
+
+    // 1. Strict client + Firestore Premium gate
+    onStageChanged('Verifying Biblio Premium status...');
+    if (!isPremiumUser) {
+      throw StateError(
+        'Custom EPUB serialization is a Biblio Premium feature.',
+      );
+    }
+    final userDoc = await FirebaseFirestore.instance
+        .collection('users')
+        .doc(uid)
+        .get();
+    cancelToken.throwIfCancelled();
+
+    final status = userDoc.data()?['subscriptionStatus'] as String? ?? 'free';
+    if (status != 'premium') {
+      throw StateError(
+        'Upgrade to Biblio Premium to import and serialize custom EPUB files.',
+      );
+    }
+
+    // 2. Read file bytes
+    onStageChanged('Reading EPUB file...');
+    final Uint8List bytes = await pickedFile.readAsBytes();
+    cancelToken.throwIfCancelled();
+
+    if (bytes.isEmpty) {
+      throw Exception('Could not read bytes from the selected EPUB file.');
+    }
+
+    // 3. Parse EPUB & split chapters into issues
+    onStageChanged('Parsing chapters into weekly issues...');
+    final epubBook = await EpubReader.readBook(bytes);
+    cancelToken.throwIfCancelled();
+
+    final fallbackTitle = pickedFile.name.replaceAll(
+      RegExp(r'\.epub$', caseSensitive: false),
+      '',
+    );
+    final resolvedTitle = (customTitle?.trim().isNotEmpty ?? false)
+        ? customTitle!.trim()
+        : ((epubBook.Title?.trim().isNotEmpty ?? false)
+              ? epubBook.Title!.trim()
+              : fallbackTitle);
+    final resolvedAuthor = (customAuthor?.trim().isNotEmpty ?? false)
+        ? customAuthor!.trim()
+        : ((epubBook.Author?.trim().isNotEmpty ?? false)
+              ? epubBook.Author!.trim()
+              : 'Custom Import');
+
+    final rawChapters = epubBook.Chapters ?? const <EpubChapter>[];
+    final List serializedIssues = [];
+
+    if (rawChapters.isEmpty) {
+      final htmlEntries = epubBook.Content?.Html?.entries.toList() ?? const [];
+      for (int i = 0; i < htmlEntries.length; i++) {
+        cancelToken.throwIfCancelled();
+        final plainText = _stripHtmlTags(htmlEntries[i].value.Content ?? '');
+        if (plainText.trim().isEmpty) continue;
+        serializedIssues.add({
+          'issueNumber': serializedIssues.length + 1,
+          'title': 'Issue ${serializedIssues.length + 1}',
+          'content': plainText.trim(),
+        });
+      }
+    } else {
+      final step = chaptersPerIssue < 1 ? 1 : chaptersPerIssue;
+      for (int i = 0; i < rawChapters.length; i += step) {
+        cancelToken.throwIfCancelled();
+        final chunk = rawChapters.sublist(
+          i,
+          (i + step) > rawChapters.length ? rawChapters.length : (i + step),
+        );
+        final issueNum = serializedIssues.length + 1;
+        final issueTitle = chunk.first.Title?.trim().isNotEmpty == true
+            ? chunk.first.Title!.trim()
+            : 'Issue $issueNum';
+        final combinedText = chunk
+            .map((ch) => _stripHtmlTags(ch.HtmlContent ?? ''))
+            .where((t) => t.trim().isNotEmpty)
+            .join('\n\n---\n\n');
+
+        serializedIssues.add({
+          'issueNumber': issueNum,
+          'title': issueTitle,
+          'content': combinedText.isEmpty ? '(Empty chapter)' : combinedText,
+        });
+      }
+    }
+
+    if (serializedIssues.isEmpty) {
+      throw Exception('No readable text chapters were found in this EPUB.');
+    }
+
+    // 4. Upload source .epub file to Google Drive
+    cancelToken.throwIfCancelled();
+    onStageChanged('Uploading EPUB to Google Drive...');
+    final slug = resolvedTitle
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '_')
+        .replaceAll(RegExp(r'^_|_$'), '');
+    final driveUrl = await driveService.uploadCustomEpubFile(
+      uid: uid,
+      serialSlug: slug.isEmpty
+          ? '${DateTime.now().millisecondsSinceEpoch}'
+          : slug,
+      epubBytes: bytes,
+    );
+    cancelToken.throwIfCancelled();
+
+    // 5. Persist BookModel + issues in Firestore (roll back if cancelled mid-write)
+    onStageChanged('Saving ${serializedIssues.length} issues to Biblio...');
+    final firestore = FirebaseFirestore.instance;
+    final bookRef = firestore.collection('books').doc();
+    final now = DateTime.now();
+
+    try {
+      await bookRef.set({
+        'title': resolvedTitle,
+        'author': resolvedAuthor,
+        'releaseYear': now.year,
+        'totalIssues': serializedIssues.length,
+        'summary': 'Private custom serialized EPUB.',
+        'sourceEpubUrl': driveUrl,
+        'importedByUid': uid,
+        'isCustomImport': true,
+        'isPrivate': true,
+        'rating': 0.0,
+        'ratingCount': 0,
+        'createdAt': Timestamp.fromDate(now),
+      });
+      cancelToken.throwIfCancelled();
+
+      final batch = firestore.batch();
+      for (final issue in serializedIssues) {
+        final issueNum = issue['issueNumber'] as int;
+        final content = issue['content'] as String;
+        final wordCount = content
+            .split(RegExp(r'\s+'))
+            .where((w) => w.isNotEmpty)
+            .length;
+        final issueRef = bookRef.collection('issues').doc('issue_$issueNum');
+        batch.set(issueRef, {
+          'bookId': bookRef.id,
+          'issueNumber': issueNum,
+          'title': issue['title'],
+          'content': content,
+          'wordCount': wordCount,
+          'releaseDate': Timestamp.fromDate(now),
+        });
+      }
+      await batch.commit();
+      cancelToken.throwIfCancelled();
+
+      // 6. Auto-subscribe user to Issue 1
+      onStageChanged('Adding Issue 1 to your Library...');
+      await subscribeToSerial(
+        uid: uid,
+        bookId: bookRef.id,
+        isPremiumUser: true,
+      );
+    } on EpubUploadCancelledException {
+      // Clean up partial Firestore document if user cancelled during save
+      await bookRef.delete().catchError((_) {});
+      rethrow;
+    }
+
+    return CustomEpubImportResult(
+      bookId: bookRef.id,
+      title: resolvedTitle,
+      author: resolvedAuthor,
+      totalIssues: serializedIssues.length,
+      driveFileUrl: driveUrl,
+    );
+  }
+
+  String _stripHtmlTags(String html) {
+    return html
+        .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n')
+        .replaceAll(RegExp(r'</p>', caseSensitive: false), '\n\n')
+        .replaceAll(RegExp(r'<[^>]*>'), '')
+        .replaceAll('&nbsp;', ' ')
+        .replaceAll('&amp;', '&')
+        .replaceAll('&quot;', '"')
+        .replaceAll('&#39;', "'")
+        .trim();
   }
 }

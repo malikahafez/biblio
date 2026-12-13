@@ -113,101 +113,6 @@ class _SignUpScreenState extends State<SignUpScreen> {
     }
   }
 
-  Widget _buildFormContent({
-    required Color muted,
-    required double headerGap,
-    required double fieldGap,
-    required double buttonGap,
-  }) {
-    return FocusTraversalGroup(
-      child: Form(
-        key: _formKey,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            AuthHeader(
-              title: 'Create New\nAccount',
-              subtitlePrefix: 'Already Registered? ',
-              subtitleActionText: 'Log in here.',
-              onSubtitleTap: widget.onNavigateToLogin,
-            ),
-            SizedBox(height: headerGap),
-            ErrorBanner(message: _errorMessage),
-            LabeledTextField(
-              label: 'Username',
-              hintText: 'JiaraMartins',
-              controller: _usernameController,
-              validator: (val) {
-                if (val == null || val.trim().isEmpty) {
-                  return 'Username is required';
-                }
-                if (val.trim().length < 3) {
-                  return 'Must be at least 3 characters';
-                }
-                return null;
-              },
-            ),
-            SizedBox(height: fieldGap),
-            LabeledTextField(
-              label: 'Email',
-              hintText: 'hello@reallygreatsite.com',
-              controller: _emailController,
-              keyboardType: TextInputType.emailAddress,
-              validator: (val) {
-                if (val == null || !val.contains('@')) {
-                  return 'Enter a valid email';
-                }
-                return null;
-              },
-            ),
-            SizedBox(height: fieldGap),
-            LabeledTextField(
-              label: 'Password',
-              hintText: '••••••',
-              controller: _passwordController,
-              obscureText: _obscurePassword,
-              suffixIcon: IconButton(
-                icon: Icon(
-                  _obscurePassword ? Icons.visibility_off : Icons.visibility,
-                  color: muted,
-                ),
-                onPressed: () =>
-                    setState(() => _obscurePassword = !_obscurePassword),
-              ),
-              validator: (val) {
-                if (val == null || val.length < 6) {
-                  return 'Password must be at least 6 characters';
-                }
-                return null;
-              },
-            ),
-            SizedBox(height: fieldGap),
-            LabeledTextField(
-              label: 'Date of Birth',
-              hintText: 'DD/MM/YYYY',
-              controller: _dobController,
-              readOnly: true,
-              onTap: _pickDateOfBirth,
-              validator: (val) {
-                if (val == null || val.isEmpty) {
-                  return 'Date of birth is required';
-                }
-                return null;
-              },
-            ),
-            SizedBox(height: buttonGap),
-            PrimaryButton(
-              text: 'Sign up',
-              isLoading: _isLoading,
-              onPressed: _handleSignUp,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final muted = context.appColors.textMuted;
@@ -220,16 +125,15 @@ class _SignUpScreenState extends State<SignUpScreen> {
             final width = constraints.maxWidth;
             final height = constraints.maxHeight;
 
-            // Breakpoints: compact phone (<380), phone (<600), tablet (<900), desktop (>=900)
             final isCompactPhone = width < 380;
             final isTablet = width >= 600 && width < 900;
             final isDesktop = width >= 900;
             final isShortViewport = height < 680 || isKeyboardOpen;
 
             final horizontalPadding = isDesktop
-                ? 48.0
+                ? 64.0
                 : isTablet
-                    ? 40.0
+                    ? 48.0
                     : isCompactPhone
                         ? 20.0
                         : 32.0;
@@ -239,12 +143,11 @@ class _SignUpScreenState extends State<SignUpScreen> {
             final fieldGap = isShortViewport ? 12.0 : 18.0;
             final buttonGap = isShortViewport ? 22.0 : 32.0;
 
-            final formWidget = _buildFormContent(
-              muted: muted,
-              headerGap: headerGap,
-              fieldGap: fieldGap,
-              buttonGap: buttonGap,
-            );
+            final formMaxWidth = isDesktop
+                ? 680.0
+                : isTablet
+                    ? 580.0
+                    : double.infinity;
 
             return SingleChildScrollView(
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
@@ -258,96 +161,99 @@ class _SignUpScreenState extends State<SignUpScreen> {
                       .clamp(0.0, double.infinity),
                 ),
                 child: Center(
-                  child: isDesktop
-                      ? ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 960),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.center,
-                            children: [
-                              Expanded(
-                                flex: 5,
-                                child: Padding(
-                                  padding: const EdgeInsets.only(right: 48),
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Icon(
-                                        Icons.auto_stories_rounded,
-                                        size: 44,
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .primary,
-                                      ),
-                                      const SizedBox(height: 20),
-                                      Text(
-                                        'Biblio',
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .displaySmall
-                                            ?.copyWith(
-                                              fontWeight: FontWeight.w700,
-                                            ),
-                                      ),
-                                      const SizedBox(height: 12),
-                                      Text(
-                                        'Read classic literature and your own serialized EPUBs issue by issue, and discuss every chapter with your book clubs.',
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .bodyLarge
-                                            ?.copyWith(
-                                              color: muted,
-                                              height: 1.5,
-                                            ),
-                                      ),
-                                    ],
-                                  ),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: formMaxWidth),
+                    child: FocusTraversalGroup(
+                      child: Form(
+                        key: _formKey,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            AuthHeader(
+                              title: 'Create New\nAccount',
+                              subtitlePrefix: 'Already Registered? ',
+                              subtitleActionText: 'Log in here.',
+                              onSubtitleTap: widget.onNavigateToLogin,
+                            ),
+                            SizedBox(height: headerGap),
+                            ErrorBanner(message: _errorMessage),
+                            LabeledTextField(
+                              label: 'Username',
+                              hintText: 'JiaraMartins',
+                              controller: _usernameController,
+                              validator: (val) {
+                                if (val == null || val.trim().isEmpty) {
+                                  return 'Username is required';
+                                }
+                                if (val.trim().length < 3) {
+                                  return 'Must be at least 3 characters';
+                                }
+                                return null;
+                              },
+                            ),
+                            SizedBox(height: fieldGap),
+                            LabeledTextField(
+                              label: 'Email',
+                              hintText: 'hello@reallygreatsite.com',
+                              controller: _emailController,
+                              keyboardType: TextInputType.emailAddress,
+                              validator: (val) {
+                                if (val == null || !val.contains('@')) {
+                                  return 'Enter a valid email';
+                                }
+                                return null;
+                              },
+                            ),
+                            SizedBox(height: fieldGap),
+                            LabeledTextField(
+                              label: 'Password',
+                              hintText: '••••••',
+                              controller: _passwordController,
+                              obscureText: _obscurePassword,
+                              suffixIcon: IconButton(
+                                icon: Icon(
+                                  _obscurePassword
+                                      ? Icons.visibility_off
+                                      : Icons.visibility,
+                                  color: muted,
+                                ),
+                                onPressed: () => setState(
+                                  () => _obscurePassword = !_obscurePassword,
                                 ),
                               ),
-                              Expanded(
-                                flex: 5,
-                                child: Card(
-                                  elevation: 0,
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(20),
-                                    side: BorderSide(
-                                      color: Theme.of(context)
-                                          .dividerColor
-                                          .withValues(alpha: 0.4),
-                                    ),
-                                  ),
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(36),
-                                    child: formWidget,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        )
-                      : ConstrainedBox(
-                          constraints: BoxConstraints(
-                            maxWidth: isTablet ? 460 : 420,
-                          ),
-                          child: isTablet
-                              ? Card(
-                                  elevation: 0,
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(20),
-                                    side: BorderSide(
-                                      color: Theme.of(context)
-                                          .dividerColor
-                                          .withValues(alpha: 0.4),
-                                    ),
-                                  ),
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(32),
-                                    child: formWidget,
-                                  ),
-                                )
-                              : formWidget,
+                              validator: (val) {
+                                if (val == null || val.length < 6) {
+                                  return 'Password must be at least 6 characters';
+                                }
+                                return null;
+                              },
+                            ),
+                            SizedBox(height: fieldGap),
+                            LabeledTextField(
+                              label: 'Date of Birth',
+                              hintText: 'DD/MM/YYYY',
+                              controller: _dobController,
+                              readOnly: true,
+                              onTap: _pickDateOfBirth,
+                              validator: (val) {
+                                if (val == null || val.isEmpty) {
+                                  return 'Date of birth is required';
+                                }
+                                return null;
+                              },
+                            ),
+                            SizedBox(height: buttonGap),
+                            PrimaryButton(
+                              text: 'Sign up',
+                              isLoading: _isLoading,
+                              onPressed: _handleSignUp,
+                            ),
+                          ],
                         ),
+                      ),
+                    ),
+                  ),
                 ),
               ),
             );

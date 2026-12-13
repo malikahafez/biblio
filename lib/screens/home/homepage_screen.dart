@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-
 import '../../models/app_models.dart';
 import '../../services/auth_firestore_service.dart';
 import '../../theme/app_theme.dart';
@@ -34,6 +33,12 @@ class _HomePageScreenState extends State<HomePageScreen> {
     final colors = context.appColors;
     final authService = context.read<AuthFirestoreService>();
     final uid = authService.currentFirebaseUser?.uid ?? '';
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final drawerWidth = screenWidth < 380
+        ? screenWidth * 0.78
+        : screenWidth < 600
+            ? screenWidth * 0.68
+            : 380.0;
 
     return StreamBuilder(
       stream: authService.streamUserProfile(uid),
@@ -46,8 +51,7 @@ class _HomePageScreenState extends State<HomePageScreen> {
           builder: (context, booksSnap) {
             final booksList = (booksSnap.data as List?) ?? const [];
             final bookById = {
-              for (final item in booksList)
-                (item as BookModel).id: item,
+              for (final item in booksList) (item as BookModel).id: item,
             };
 
             return StreamBuilder(
@@ -66,10 +70,8 @@ class _HomePageScreenState extends State<HomePageScreen> {
                 final primaryEntry = activeSerials.isNotEmpty
                     ? activeSerials.first
                     : (progressList.isNotEmpty ? progressList.first : null);
-
-                final primaryBook = primaryEntry != null
-                    ? bookById[primaryEntry.bookId]
-                    : null;
+                final primaryBook =
+                    primaryEntry != null ? bookById[primaryEntry.bookId] : null;
                 final String? currentBookId = primaryEntry?.bookId;
                 final String? currentBookTitle = primaryBook?.title;
                 final double? currentProgress = primaryEntry?.progress;
@@ -89,7 +91,7 @@ class _HomePageScreenState extends State<HomePageScreen> {
                     return Scaffold(
                       key: _scaffoldKey,
                       endDrawer: Drawer(
-                        width: MediaQuery.of(context).size.width * 0.56,
+                        width: drawerWidth,
                         backgroundColor: colorScheme.surface,
                         child: SafeArea(
                           child: Padding(
@@ -138,7 +140,8 @@ class _HomePageScreenState extends State<HomePageScreen> {
                                               compact: true,
                                               onTap: () {
                                                 Navigator.pop(context);
-                                                widget.onOpenAllNotifications();
+                                                widget
+                                                    .onOpenAllNotifications();
                                               },
                                             );
                                           },
@@ -186,198 +189,303 @@ class _HomePageScreenState extends State<HomePageScreen> {
                               ),
                             ),
                             Expanded(
-                              child: SingleChildScrollView(
-                                padding: const EdgeInsets.all(22),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    CurrentSerialCard(
-                                      bookTitle: currentBookTitle,
-                                      progress: currentProgress ?? 0.0,
-                                      onTap: () {
-                                        if (currentBookId != null) {
-                                          widget.onOpenReader(currentBookId);
-                                        }
-                                      },
-                                      onAddNewSerial: widget.onOpenExplore,
-                                    ),
-                                    const SizedBox(height: 18),
-                                    SizedBox(
-                                      width: double.infinity,
-                                      height: 56,
-                                      child: ElevatedButton(
-                                        onPressed: widget.onOpenTbrLists,
-                                        style: ElevatedButton.styleFrom(
-                                          backgroundColor: colorScheme
-                                              .surfaceContainerHighest,
-                                          foregroundColor:
-                                              colorScheme.onSurface,
-                                        ),
-                                        child: const Text(
-                                          'My TBR Lists',
-                                          style: TextStyle(
-                                            fontSize: 20,
-                                            fontWeight: FontWeight.bold,
+                              child: LayoutBuilder(
+                                builder: (context, constraints) {
+                                  final width = constraints.maxWidth;
+                                  final isCompactPhone = width < 380;
+                                  final isTablet = width >= 600 && width < 840;
+                                  final isWide = width >= 840;
+
+                                  final horizontalPadding = isWide
+                                      ? 40.0
+                                      : isTablet
+                                          ? 36.0
+                                          : isCompactPhone
+                                              ? 16.0
+                                              : 22.0;
+                                  final verticalPadding =
+                                      isCompactPhone ? 16.0 : 22.0;
+                                  final avatarRadius =
+                                      isCompactPhone ? 28.0 : 34.0;
+                                  final badgeStripHeight =
+                                      (avatarRadius * 2) + 8;
+                                  final jumpBackItemWidth =
+                                      isCompactPhone ? 68.0 : 78.0;
+                                  final jumpBackStripHeight =
+                                      (avatarRadius * 2) + 37;
+
+                                  final primaryColumn = Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      CurrentSerialCard(
+                                        bookTitle: currentBookTitle,
+                                        progress: currentProgress ?? 0.0,
+                                        onTap: () {
+                                          if (currentBookId != null) {
+                                            widget.onOpenReader(currentBookId);
+                                          }
+                                        },
+                                        onAddNewSerial: widget.onOpenExplore,
+                                      ),
+                                      SizedBox(
+                                        height: isCompactPhone ? 14 : 18,
+                                      ),
+                                      SizedBox(
+                                        width: double.infinity,
+                                        height: isCompactPhone ? 48 : 56,
+                                        child: ElevatedButton(
+                                          onPressed: widget.onOpenTbrLists,
+                                          style: ElevatedButton.styleFrom(
+                                            backgroundColor: colorScheme
+                                                .surfaceContainerHighest,
+                                            foregroundColor:
+                                                colorScheme.onSurface,
+                                          ),
+                                          child: Text(
+                                            'My TBR Lists',
+                                            style: TextStyle(
+                                              fontSize:
+                                                  isCompactPhone ? 17 : 20,
+                                              fontWeight: FontWeight.bold,
+                                            ),
                                           ),
                                         ),
                                       ),
-                                    ),
-                                    const SizedBox(height: 22),
-                                    Text(
-                                      'badges',
-                                      style: TextStyle(
-                                        fontSize: 15,
-                                        color: colors.textMuted,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 10),
-                                    SizedBox(
-                                      height: 76,
-                                      child: badges.isEmpty
-                                          ? Align(
-                                              alignment: Alignment.centerLeft,
-                                              child: Text(
-                                                'No badges earned yet',
-                                                style: TextStyle(
-                                                  fontSize: 13,
-                                                  color: colors.textMuted,
-                                                ),
-                                              ),
-                                            )
-                                          : ListView.separated(
-                                              scrollDirection: Axis.horizontal,
-                                              itemCount: badges.length,
-                                              separatorBuilder: (_, _) =>
-                                                  const SizedBox(width: 14),
-                                              itemBuilder: (context, index) {
-                                                final badgeLabel =
-                                                    badges[index].toString();
-                                                return Tooltip(
-                                                  message: badgeLabel,
-                                                  child: CircleAvatar(
-                                                    radius: 34,
-                                                    backgroundColor: colorScheme
-                                                        .surfaceContainerHighest,
-                                                    child: Icon(
-                                                      Icons
-                                                          .emoji_events_outlined,
-                                                      color: colors.textMuted,
-                                                    ),
-                                                  ),
-                                                );
-                                              },
-                                            ),
-                                    ),
-                                    const SizedBox(height: 22),
-                                    Text(
-                                      'jump back in',
-                                      style: TextStyle(
-                                        fontSize: 15,
-                                        color: colors.textMuted,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 12),
-                                    SizedBox(
-                                      height: 105,
-                                      child: jumpBackInSerials.isEmpty
-                                          ? Align(
-                                              alignment: Alignment.centerLeft,
-                                              child: Text(
-                                                'No other active serials yet',
-                                                style: TextStyle(
-                                                  fontSize: 13,
-                                                  color: colors.textMuted,
-                                                ),
-                                              ),
-                                            )
-                                          : ListView.separated(
-                                              scrollDirection: Axis.horizontal,
-                                              itemCount:
-                                                  jumpBackInSerials.length,
-                                              separatorBuilder: (_, _) =>
-                                                  const SizedBox(width: 16),
-                                              itemBuilder: (context, index) {
-                                                final entry =
-                                                    jumpBackInSerials[index];
-                                                final book =
-                                                    bookById[entry.bookId];
-                                                final coverUrl = book?.coverUrl;
-                                                final title =
-                                                    book?.title ?? entry.bookId;
-                                                final progressRatio = entry
-                                                    .progress
-                                                    .clamp(0.0, 1.0);
+                                    ],
+                                  );
 
-                                                return GestureDetector(
-                                                  onTap: () =>
-                                                      widget.onOpenReader(
-                                                          entry.bookId),
-                                                  child: SizedBox(
-                                                    width: 78,
-                                                    child: Column(
-                                                      children: [
-                                                        CircleAvatar(
-                                                          radius: 34,
-                                                          backgroundColor:
-                                                              colors
-                                                                  .surfaceCard,
-                                                          backgroundImage:
-                                                              (coverUrl !=
-                                                                          null &&
-                                                                      coverUrl
-                                                                          .isNotEmpty)
-                                                                  ? NetworkImage(
-                                                                      coverUrl)
-                                                                  : null,
-                                                          child: (coverUrl ==
-                                                                      null ||
-                                                                  coverUrl
-                                                                      .isEmpty)
-                                                              ? Icon(
-                                                                  Icons
-                                                                      .image_outlined,
-                                                                  size: 20,
-                                                                  color: colorScheme
-                                                                      .primary,
-                                                                )
-                                                              : null,
-                                                        ),
-                                                        const SizedBox(height: 8),
-                                                        SizedBox(
-                                                          width: 68,
-                                                          child:
-                                                              LinearProgressIndicator(
-                                                            value:
-                                                                progressRatio,
-                                                            minHeight: 4,
-                                                            backgroundColor:
-                                                                colorScheme
-                                                                    .surfaceContainerHighest,
-                                                            color: colorScheme
-                                                                .primary,
-                                                          ),
-                                                        ),
-                                                        const SizedBox(height: 4),
-                                                        Text(
-                                                          title,
-                                                          maxLines: 1,
-                                                          overflow: TextOverflow
-                                                              .ellipsis,
-                                                          style: TextStyle(
-                                                            fontSize: 11,
-                                                            color: colors
-                                                                .textMuted,
-                                                          ),
-                                                        ),
-                                                      ],
-                                                    ),
+                                  final activityColumn = Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'badges',
+                                        style: TextStyle(
+                                          fontSize: 15,
+                                          color: colors.textMuted,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 10),
+                                      SizedBox(
+                                        height: badgeStripHeight,
+                                        child: badges.isEmpty
+                                            ? Align(
+                                                alignment: Alignment.centerLeft,
+                                                child: Text(
+                                                  'No badges earned yet',
+                                                  style: TextStyle(
+                                                    fontSize: 13,
+                                                    color: colors.textMuted,
                                                   ),
-                                                );
-                                              },
+                                                ),
+                                              )
+                                            : ListView.separated(
+                                                scrollDirection:
+                                                    Axis.horizontal,
+                                                itemCount: badges.length,
+                                                separatorBuilder: (_, _) =>
+                                                    SizedBox(
+                                                  width:
+                                                      isCompactPhone ? 10 : 14,
+                                                ),
+                                                itemBuilder: (context, index) {
+                                                  final badgeLabel =
+                                                      badges[index].toString();
+                                                  return Tooltip(
+                                                    message: badgeLabel,
+                                                    child: CircleAvatar(
+                                                      radius: avatarRadius,
+                                                      backgroundColor: colorScheme
+                                                          .surfaceContainerHighest,
+                                                      child: Icon(
+                                                        Icons
+                                                            .emoji_events_outlined,
+                                                        color: colors.textMuted,
+                                                      ),
+                                                    ),
+                                                  );
+                                                },
+                                              ),
+                                      ),
+                                      SizedBox(
+                                        height: isCompactPhone ? 18 : 22,
+                                      ),
+                                      Text(
+                                        'jump back in',
+                                        style: TextStyle(
+                                          fontSize: 15,
+                                          color: colors.textMuted,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 12),
+                                      SizedBox(
+                                        height: jumpBackStripHeight,
+                                        child: jumpBackInSerials.isEmpty
+                                            ? Align(
+                                                alignment: Alignment.centerLeft,
+                                                child: Text(
+                                                  'No other active serials yet',
+                                                  style: TextStyle(
+                                                    fontSize: 13,
+                                                    color: colors.textMuted,
+                                                  ),
+                                                ),
+                                              )
+                                            : ListView.separated(
+                                                scrollDirection:
+                                                    Axis.horizontal,
+                                                itemCount:
+                                                    jumpBackInSerials.length,
+                                                separatorBuilder: (_, _) =>
+                                                    SizedBox(
+                                                  width:
+                                                      isCompactPhone ? 12 : 16,
+                                                ),
+                                                itemBuilder: (context, index) {
+                                                  final entry =
+                                                      jumpBackInSerials[index];
+                                                  final book =
+                                                      bookById[entry.bookId];
+                                                  final coverUrl =
+                                                      book?.coverUrl;
+                                                  final title = book?.title ??
+                                                      entry.bookId;
+                                                  final progressRatio = entry
+                                                      .progress
+                                                      .clamp(0.0, 1.0);
+
+                                                  return GestureDetector(
+                                                    onTap: () =>
+                                                        widget.onOpenReader(
+                                                      entry.bookId,
+                                                    ),
+                                                    child: SizedBox(
+                                                      width: jumpBackItemWidth,
+                                                      child: Column(
+                                                        children: [
+                                                          CircleAvatar(
+                                                            radius:
+                                                                avatarRadius,
+                                                            backgroundColor:
+                                                                colors
+                                                                    .surfaceCard,
+                                                            backgroundImage:
+                                                                (coverUrl !=
+                                                                            null &&
+                                                                        coverUrl
+                                                                            .isNotEmpty)
+                                                                    ? NetworkImage(
+                                                                        coverUrl,
+                                                                      )
+                                                                    : null,
+                                                            child: (coverUrl ==
+                                                                        null ||
+                                                                    coverUrl
+                                                                        .isEmpty)
+                                                                ? Icon(
+                                                                    Icons
+                                                                        .image_outlined,
+                                                                    size: 20,
+                                                                    color: colorScheme
+                                                                        .primary,
+                                                                  )
+                                                                : null,
+                                                          ),
+                                                          const SizedBox(
+                                                            height: 8,
+                                                          ),
+                                                          SizedBox(
+                                                            width:
+                                                                jumpBackItemWidth -
+                                                                    10,
+                                                            child:
+                                                                LinearProgressIndicator(
+                                                              value:
+                                                                  progressRatio,
+                                                              minHeight: 4,
+                                                              backgroundColor:
+                                                                  colorScheme
+                                                                      .surfaceContainerHighest,
+                                                              color: colorScheme
+                                                                  .primary,
+                                                            ),
+                                                          ),
+                                                          const SizedBox(
+                                                            height: 4,
+                                                          ),
+                                                          Text(
+                                                            title,
+                                                            maxLines: 1,
+                                                            overflow:
+                                                                TextOverflow
+                                                                    .ellipsis,
+                                                            style: TextStyle(
+                                                              fontSize: 11,
+                                                              color: colors
+                                                                  .textMuted,
+                                                            ),
+                                                          ),
+                                                        ],
+                                                      ),
+                                                    ),
+                                                  );
+                                                },
+                                              ),
+                                      ),
+                                    ],
+                                  );
+
+                                  return SingleChildScrollView(
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: horizontalPadding,
+                                      vertical: verticalPadding,
+                                    ),
+                                    child: Center(
+                                      child: isWide
+                                          ? ConstrainedBox(
+                                              constraints: const BoxConstraints(
+                                                maxWidth: 1120,
+                                              ),
+                                              child: Row(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  Expanded(
+                                                    flex: 5,
+                                                    child: primaryColumn,
+                                                  ),
+                                                  const SizedBox(width: 36),
+                                                  Expanded(
+                                                    flex: 5,
+                                                    child: activityColumn,
+                                                  ),
+                                                ],
+                                              ),
+                                            )
+                                          : ConstrainedBox(
+                                              constraints: const BoxConstraints(
+                                                maxWidth: 680,
+                                              ),
+                                              child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  primaryColumn,
+                                                  SizedBox(
+                                                    height: isCompactPhone
+                                                        ? 18
+                                                        : 22,
+                                                  ),
+                                                  activityColumn,
+                                                ],
+                                              ),
                                             ),
                                     ),
-                                  ],
-                                ),
+                                  );
+                                },
                               ),
                             ),
                           ],

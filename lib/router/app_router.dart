@@ -28,17 +28,53 @@ import '../screens/tbr/tbr_lists_screen.dart';
 import '../services/auth_firestore_service.dart';
 import '../services/serial_cache_service.dart';
 import '../services/serial_importer_and_delivery_service.dart';
+import '../services/push_notification_service.dart';
 import '../utils/share_links.dart';
 import '../widgets/monthly_issues_chart.dart';
 
 class GoRouterRefreshStream extends ChangeNotifier {
-  late final StreamSubscription<dynamic> _subscription;
+  late final StreamSubscription<String?> _subscription;
+  final AuthFirestoreService authService;
+  final PushNotificationService pushService;
+  String? _activeUid;
 
-  GoRouterRefreshStream(Stream<User?> stream) {
-    _subscription = stream
+  GoRouterRefreshStream(this.authService, this.pushService) {
+    final initialUser = authService.currentFirebaseUser;
+    if (initialUser != null) {
+      _activeUid = initialUser.uid;
+      unawaited(_bindUserFid(initialUser.uid));
+    }
+
+    _subscription = authService.authStateChanges
         .map((user) => user?.uid)
         .distinct()
-        .listen((_) => notifyListeners());
+        .listen((uid) async {
+          if (uid != null && uid.isNotEmpty) {
+            _activeUid = uid;
+            await _bindUserFid(uid);
+          } else {
+            final previousUid = _activeUid;
+            _activeUid = null;
+            if (previousUid != null && previousUid.isNotEmpty) {
+              await pushService.removeCurrentDeviceRegistration(previousUid);
+            }
+          }
+          notifyListeners();
+        });
+  }
+
+  Future<void> _bindUserFid(String uid) async {
+    try {
+      final profile = await authService.streamUserProfile(uid).first;
+      final pushEnabled =
+          (profile as AppUser?)?.pushNotificationsEnabled ?? true;
+      await pushService.syncUserRegistration(
+        uid: uid,
+        pushEnabled: pushEnabled,
+      );
+    } catch (e) {
+      debugPrint('[AppRouter] FID sync failed for $uid: $e');
+    }
   }
 
   @override
@@ -53,11 +89,13 @@ class AppRouter {
     required this.authService,
     required this.serialService,
     required this.cacheService,
+    required this.pushService,
   });
 
   final AuthFirestoreService authService;
   final SerialImporterAndDeliveryService serialService;
   final SerialCacheService cacheService;
+  final PushNotificationService pushService;
 
   static final rootNavigatorKey = GlobalKey<NavigatorState>(
     debugLabel: 'biblioRootNav',
@@ -70,7 +108,7 @@ class AppRouter {
   }
 
   late final GoRouter router = GoRouter(
-    refreshListenable: GoRouterRefreshStream(authService.authStateChanges),
+    refreshListenable: GoRouterRefreshStream(authService, pushService),
     redirect: (context, state) {
       final isLoggedIn = authService.currentFirebaseUser != null;
       final path = state.matchedLocation;
@@ -743,7 +781,7 @@ class AppRouter {
                     builder: (context, state) {
                       final uid = authService.currentFirebaseUser?.uid ?? '';
                       return StreamBuilder(
-                        stream: authService.streamBooks(),
+                        stream: authService.streamBooks(includePrivateOwned: false),
                         builder: (context, booksSnap) {
                           final books =
                               (booksSnap.data as List?)?.cast<BookModel>() ??
@@ -919,6 +957,10 @@ class AppRouter {
                                 },
                                 monthlyStats: monthlyPoints,
                                 onLogout: () async {
+                                  if (uid.isNotEmpty) {
+                                    await pushService
+                                        .removeCurrentDeviceRegistration(uid);
+                                  }
                                   await authService.signOut();
                                   if (context.mounted) {
                                     context.go('/login');

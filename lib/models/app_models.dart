@@ -12,6 +12,7 @@ class AppUser {
   final DateTime createdAt;
   final List<String> badgeNames;
   final bool hideSpoilersByDefault;
+  final bool pushNotificationsEnabled;
 
   const AppUser({
     required this.uid,
@@ -25,6 +26,7 @@ class AppUser {
     required this.createdAt,
     this.badgeNames = const [],
     this.hideSpoilersByDefault = true,
+    this.pushNotificationsEnabled = true,
   });
 
   factory AppUser.fromMap(String uid, Map<String, dynamic> map) {

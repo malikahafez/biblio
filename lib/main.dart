@@ -155,6 +155,7 @@ class _MyAppState extends State<MyApp> {
       authService: authService,
       serialService: serialService,
       cacheService: cacheService,
+      pushService: pushService,
     );
 
     final uid = authService.currentFirebaseUser?.uid;

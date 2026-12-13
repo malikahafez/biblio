@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
-
 import '../../models/app_models.dart';
 import '../../services/auth_firestore_service.dart';
 import '../../theme/app_theme.dart';
@@ -14,6 +13,84 @@ class ClubInviteResolverScreen extends StatelessWidget {
   final String? inviteCode;
 
   const ClubInviteResolverScreen({super.key, this.clubId, this.inviteCode});
+
+  Widget _buildResponsiveMessageScaffold({
+    required BuildContext context,
+    required IconData icon,
+    required String message,
+    required Color mutedColor,
+    required Color iconColor,
+    Widget? action,
+  }) {
+    return Scaffold(
+      body: SafeArea(
+        child: Column(
+          children: [
+            const PageTopBar(showBackButton: true),
+            Expanded(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final width = constraints.maxWidth;
+                  final height = constraints.maxHeight;
+
+                  final isCompactPhone = width < 380;
+                  final isWide = width >= 600;
+                  final isShort = height < 420;
+
+                  final horizontalPadding = isWide
+                      ? 40.0
+                      : isCompactPhone
+                          ? 16.0
+                          : 24.0;
+                  final verticalPadding = isShort ? 12.0 : 24.0;
+                  final iconSize = isCompactPhone ? 36.0 : 44.0;
+                  final fontSize = isCompactPhone ? 14.0 : 15.0;
+
+                  return SingleChildScrollView(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: horizontalPadding,
+                      vertical: verticalPadding,
+                    ),
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        minHeight: (height - (verticalPadding * 2))
+                            .clamp(0.0, double.infinity),
+                      ),
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 460),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(icon, size: iconSize, color: iconColor),
+                              SizedBox(height: isShort ? 10 : 14),
+                              Text(
+                                message,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: fontSize,
+                                  height: 1.4,
+                                  color: mutedColor,
+                                ),
+                              ),
+                              if (action != null) ...[
+                                SizedBox(height: isShort ? 14 : 20),
+                                action,
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -36,35 +113,15 @@ class ClubInviteResolverScreen extends StatelessWidget {
 
         final club = snap.data as BookClubModel?;
         if (club == null) {
-          return Scaffold(
-            body: SafeArea(
-              child: Column(
-                children: [
-                  const PageTopBar(showBackButton: true),
-                  Expanded(
-                    child: Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              'Book club not found or invite link is invalid.',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(color: colors.textMuted),
-                            ),
-                            const SizedBox(height: 16),
-                            ElevatedButton(
-                              onPressed: () => context.go('/explore'),
-                              child: const Text('Back to Explore'),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+          return _buildResponsiveMessageScaffold(
+            context: context,
+            icon: Icons.link_off_outlined,
+            message: 'Book club not found or invite link is invalid.',
+            mutedColor: colors.textMuted,
+            iconColor: colors.textMuted,
+            action: ElevatedButton(
+              onPressed: () => context.go('/explore'),
+              child: const Text('Back to Explore'),
             ),
           );
         }
@@ -74,32 +131,22 @@ class ClubInviteResolverScreen extends StatelessWidget {
         final isAlreadyMember = uid.isNotEmpty && club.memberIds.contains(uid);
 
         // Private clubs require either existing membership, matching invite code, or direct clubId link
-        final hasValidPrivateAccess =
-            !club.isPrivate ||
+        final hasValidPrivateAccess = !club.isPrivate ||
             isAlreadyMember ||
             (clubId != null && clubId!.isNotEmpty && club.id == clubId) ||
             (providedCode.isNotEmpty && providedCode == clubCode);
 
         if (!hasValidPrivateAccess) {
-          return Scaffold(
-            body: SafeArea(
-              child: Column(
-                children: [
-                  const PageTopBar(showBackButton: true),
-                  Expanded(
-                    child: Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Text(
-                          'This is a private book club. A valid invite link or code is required.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(color: colors.textMuted),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+          return _buildResponsiveMessageScaffold(
+            context: context,
+            icon: Icons.lock_outline,
+            message:
+                'This is a private book club. A valid invite link or code is required.',
+            mutedColor: colors.textMuted,
+            iconColor: colors.textMuted,
+            action: ElevatedButton(
+              onPressed: () => context.go('/explore'),
+              child: const Text('Back to Explore'),
             ),
           );
         }

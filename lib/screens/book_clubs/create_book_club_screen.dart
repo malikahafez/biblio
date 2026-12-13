@@ -82,6 +82,7 @@ class _CreateBookClubScreenState extends State<CreateBookClubScreen> {
   Future<ImageSource?> _chooseImageSourceSheet() async {
     return showModalBottomSheet<ImageSource>(
       context: context,
+      constraints: const BoxConstraints(maxWidth: 560),
       builder: (sheetCtx) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -104,22 +105,18 @@ class _CreateBookClubScreenState extends State<CreateBookClubScreen> {
 
   Future<void> _pickAndUploadCover() async {
     if (_isUploadingCover || _isSubmitting) return;
-
     final source = await _chooseImageSourceSheet();
     if (source == null || !mounted) return;
-
     setState(() {
       _errorMessage = null;
       _isUploadingCover = true;
     });
-
     try {
       final driveService = context.read<GoogleDriveMediaService>();
       final uploadedUrl = await driveService.pickAndUploadClubCoverImage(
         clubId: _draftClubKey,
         source: source,
       );
-
       if (uploadedUrl != null && uploadedUrl.isNotEmpty && mounted) {
         setState(() => _coverUrl = uploadedUrl);
         ScaffoldMessenger.of(context).showSnackBar(
@@ -157,7 +154,6 @@ class _CreateBookClubScreenState extends State<CreateBookClubScreen> {
   void _handleCreate(String? activeSelectedBookId) async {
     setState(() => _errorMessage = null);
     if (!_formKey.currentState!.validate()) return;
-
     if (activeSelectedBookId == null || activeSelectedBookId.isEmpty) {
       setState(() => _errorMessage = 'Please select a book for this club.');
       return;
@@ -211,6 +207,190 @@ class _CreateBookClubScreenState extends State<CreateBookClubScreen> {
     }
   }
 
+  Widget _buildCoverSection({
+    required ColorScheme colorScheme,
+    required Color surfaceCardColor,
+    required Color textMutedColor,
+    required bool hasCover,
+    required double bannerHeight,
+    required bool centerLabel,
+  }) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment:
+          centerLabel ? CrossAxisAlignment.center : CrossAxisAlignment.start,
+      children: [
+        Text(
+          'CLUB COVER IMAGE (OPTIONAL)',
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 1.5,
+            color: textMutedColor,
+          ),
+        ),
+        const SizedBox(height: 8),
+        GestureDetector(
+          onTap: (_isUploadingCover || _isSubmitting)
+              ? null
+              : _pickAndUploadCover,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: Container(
+              height: bannerHeight,
+              width: double.infinity,
+              decoration: BoxDecoration(
+                color: surfaceCardColor,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: colorScheme.outline.withValues(alpha: 0.35),
+                ),
+              ),
+              child: _isUploadingCover
+                  ? const Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          CircularProgressIndicator(strokeWidth: 2.5),
+                          SizedBox(height: 8),
+                          Text(
+                            'Uploading to Google Drive...',
+                            style: TextStyle(fontSize: 12),
+                          ),
+                        ],
+                      ),
+                    )
+                  : (hasCover
+                      ? Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            Image.network(
+                              _coverUrl!,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, _, _) => Center(
+                                child: Icon(
+                                  Icons.broken_image_outlined,
+                                  color: textMutedColor,
+                                ),
+                              ),
+                            ),
+                            Positioned(
+                              right: 10,
+                              bottom: 10,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 6,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withValues(alpha: 0.65),
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                child: const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.edit_outlined,
+                                      size: 14,
+                                      color: Colors.white,
+                                    ),
+                                    SizedBox(width: 4),
+                                    Text(
+                                      'Change cover',
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        )
+                      : Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              Icons.add_photo_alternate_outlined,
+                              size: 32,
+                              color: colorScheme.primary,
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              'Tap to upload club cover banner',
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: textMutedColor,
+                              ),
+                            ),
+                          ],
+                        )),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildOptionsCard({
+    required ColorScheme colorScheme,
+    required Color surfaceCardColor,
+    required Color textMutedColor,
+  }) {
+    return Container(
+      decoration: BoxDecoration(
+        color: surfaceCardColor,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        child: Column(
+          children: [
+            ListTile(
+              leading: Icon(
+                Icons.event_outlined,
+                color: colorScheme.onSurface,
+              ),
+              title: const Text('Reading Deadline (Optional)'),
+              subtitle: Text(
+                _deadline == null
+                    ? 'No deadline set'
+                    : '${_deadline!.day.toString().padLeft(2, '0')}/${_deadline!.month.toString().padLeft(2, '0')}/${_deadline!.year}',
+                style: TextStyle(color: textMutedColor),
+              ),
+              trailing: Icon(
+                Icons.chevron_right,
+                color: textMutedColor,
+              ),
+              onTap: _pickDeadline,
+            ),
+            Divider(height: 1, color: colorScheme.outlineVariant),
+            SwitchListTile(
+              secondary: Icon(
+                _isPrivate ? Icons.lock_outline : Icons.public,
+                color: colorScheme.onSurface,
+              ),
+              title: const Text('Private Book Club'),
+              subtitle: Text(
+                _isPrivate
+                    ? 'Hidden from search; invite link only'
+                    : 'Visible on Explore page',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: textMutedColor,
+                ),
+              ),
+              value: _isPrivate,
+              activeThumbColor: colorScheme.primary,
+              onChanged: (v) => setState(() => _isPrivate = v),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -236,7 +416,6 @@ class _CreateBookClubScreenState extends State<CreateBookClubScreen> {
             .map((b) => (b as Map)['id']?.toString() ?? '')
             .where((id) => id.isNotEmpty)
             .toList();
-
         final String? effectiveSelectedBookId;
         if (_selectedBookId != null && validIds.contains(_selectedBookId)) {
           effectiveSelectedBookId = _selectedBookId;
@@ -252,144 +431,37 @@ class _CreateBookClubScreenState extends State<CreateBookClubScreen> {
               children: [
                 const PageTopBar(showBackButton: true),
                 Expanded(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(24),
-                    child: Form(
-                      key: _formKey,
-                      child: Column(
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final width = constraints.maxWidth;
+                      final isCompactPhone = width < 380;
+                      final isTablet = width >= 600 && width < 840;
+                      final isWide = width >= 840;
+
+                      final horizontalPadding = isWide
+                          ? 40.0
+                          : isTablet
+                              ? 36.0
+                              : isCompactPhone
+                                  ? 16.0
+                                  : 24.0;
+                      final verticalPadding = isCompactPhone ? 16.0 : 24.0;
+                      final titleFontSize = isWide
+                          ? 28.0
+                          : isCompactPhone
+                              ? 22.0
+                              : 26.0;
+                      final fieldGap = isCompactPhone ? 14.0 : 18.0;
+                      final bannerHeight = isWide
+                          ? 200.0
+                          : isCompactPhone
+                              ? 130.0
+                              : 150.0;
+
+                      final textFieldsAndSubmit = Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Text(
-                            'Create Book Club',
-                            style: TextStyle(
-                              fontSize: 26,
-                              fontWeight: FontWeight.bold,
-                              color: colorScheme.primary,
-                            ),
-                          ),
-                          const SizedBox(height: 22),
-                          ErrorBanner(message: _errorMessage),
-                          Text(
-                            'CLUB COVER IMAGE (OPTIONAL)',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              letterSpacing: 1.5,
-                              color: colors.textMuted,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          GestureDetector(
-                            onTap: (_isUploadingCover || _isSubmitting)
-                                ? null
-                                : _pickAndUploadCover,
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(12),
-                              child: Container(
-                                height: 150,
-                                width: double.infinity,
-                                decoration: BoxDecoration(
-                                  color: colors.surfaceCard,
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(
-                                    color: colorScheme.outline
-                                        .withValues(alpha: 0.35),
-                                  ),
-                                ),
-                                child: _isUploadingCover
-                                    ? const Center(
-                                        child: Column(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            CircularProgressIndicator(
-                                              strokeWidth: 2.5,
-                                            ),
-                                            SizedBox(height: 8),
-                                            Text(
-                                              'Uploading to Google Drive...',
-                                              style: TextStyle(fontSize: 12),
-                                            ),
-                                          ],
-                                        ),
-                                      )
-                                    : (hasCover
-                                        ? Stack(
-                                            fit: StackFit.expand,
-                                            children: [
-                                              Image.network(
-                                                _coverUrl!,
-                                                fit: BoxFit.cover,
-                                                errorBuilder: (_, _, _) =>
-                                                    Center(
-                                                  child: Icon(
-                                                    Icons.broken_image_outlined,
-                                                    color: colors.textMuted,
-                                                  ),
-                                                ),
-                                              ),
-                                              Positioned(
-                                                right: 10,
-                                                bottom: 10,
-                                                child: Container(
-                                                  padding: const EdgeInsets
-                                                      .symmetric(
-                                                    horizontal: 10,
-                                                    vertical: 6,
-                                                  ),
-                                                  decoration: BoxDecoration(
-                                                    color: Colors.black
-                                                        .withValues(alpha: 0.65),
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                      20,
-                                                    ),
-                                                  ),
-                                                  child: const Row(
-                                                    mainAxisSize:
-                                                        MainAxisSize.min,
-                                                    children: [
-                                                      Icon(
-                                                        Icons.edit_outlined,
-                                                        size: 14,
-                                                        color: Colors.white,
-                                                      ),
-                                                      SizedBox(width: 4),
-                                                      Text(
-                                                        'Change cover',
-                                                        style: TextStyle(
-                                                          color: Colors.white,
-                                                          fontSize: 12,
-                                                        ),
-                                                      ),
-                                                    ],
-                                                  ),
-                                                ),
-                                              ),
-                                            ],
-                                          )
-                                        : Column(
-                                            mainAxisAlignment:
-                                                MainAxisAlignment.center,
-                                            children: [
-                                              Icon(
-                                                Icons
-                                                    .add_photo_alternate_outlined,
-                                                size: 32,
-                                                color: colorScheme.primary,
-                                              ),
-                                              const SizedBox(height: 6),
-                                              Text(
-                                                'Tap to upload club cover banner',
-                                                style: TextStyle(
-                                                  fontSize: 13,
-                                                  color: colors.textMuted,
-                                                ),
-                                              ),
-                                            ],
-                                          )),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 18),
                           LabeledTextField(
                             label: 'Club Name',
                             hintText: 'Cool Book Club',
@@ -401,7 +473,7 @@ class _CreateBookClubScreenState extends State<CreateBookClubScreen> {
                               return null;
                             },
                           ),
-                          const SizedBox(height: 18),
+                          SizedBox(height: fieldGap),
                           Text(
                             'BOOK TO READ',
                             style: TextStyle(
@@ -414,6 +486,7 @@ class _CreateBookClubScreenState extends State<CreateBookClubScreen> {
                           const SizedBox(height: 8),
                           DropdownButtonFormField(
                             key: ValueKey(effectiveSelectedBookId),
+                            isExpanded: true,
                             initialValue: effectiveSelectedBookId,
                             items: bookOptions.map((item) {
                               final b = item as Map;
@@ -431,80 +504,28 @@ class _CreateBookClubScreenState extends State<CreateBookClubScreen> {
                               () => _selectedBookId = val?.toString(),
                             ),
                           ),
-                          const SizedBox(height: 18),
+                          SizedBox(height: fieldGap),
                           LabeledTextField(
                             label: 'Genre (Optional)',
                             hintText: 'Classics, Sci-Fi...',
                             controller: _genreController,
                           ),
-                          const SizedBox(height: 18),
+                          SizedBox(height: fieldGap),
                           LabeledTextField(
                             label: 'Max Participants (Optional)',
                             hintText: 'Unlimited',
                             controller: _maxMembersController,
                             keyboardType: TextInputType.number,
                           ),
-                          const SizedBox(height: 18),
-                          Container(
-                            decoration: BoxDecoration(
-                              color: colors.surfaceCard,
-                              borderRadius: BorderRadius.circular(10),
+                          if (!isWide) ...[
+                            SizedBox(height: fieldGap),
+                            _buildOptionsCard(
+                              colorScheme: colorScheme,
+                              surfaceCardColor: colors.surfaceCard,
+                              textMutedColor: colors.textMuted,
                             ),
-                            child: Material(
-                              type: MaterialType.transparency,
-                              child: Column(
-                                children: [
-                                  ListTile(
-                                    leading: Icon(
-                                      Icons.event_outlined,
-                                      color: colorScheme.onSurface,
-                                    ),
-                                    title: const Text(
-                                      'Reading Deadline (Optional)',
-                                    ),
-                                    subtitle: Text(
-                                      _deadline == null
-                                          ? 'No deadline set'
-                                          : '${_deadline!.day.toString().padLeft(2, '0')}/${_deadline!.month.toString().padLeft(2, '0')}/${_deadline!.year}',
-                                      style: TextStyle(color: colors.textMuted),
-                                    ),
-                                    trailing: Icon(
-                                      Icons.chevron_right,
-                                      color: colors.textMuted,
-                                    ),
-                                    onTap: _pickDeadline,
-                                  ),
-                                  Divider(
-                                    height: 1,
-                                    color: colorScheme.outlineVariant,
-                                  ),
-                                  SwitchListTile(
-                                    secondary: Icon(
-                                      _isPrivate
-                                          ? Icons.lock_outline
-                                          : Icons.public,
-                                      color: colorScheme.onSurface,
-                                    ),
-                                    title: const Text('Private Book Club'),
-                                    subtitle: Text(
-                                      _isPrivate
-                                          ? 'Hidden from search; invite link only'
-                                          : 'Visible on Explore page',
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        color: colors.textMuted,
-                                      ),
-                                    ),
-                                    value: _isPrivate,
-                                    activeThumbColor: colorScheme.primary,
-                                    onChanged: (v) =>
-                                        setState(() => _isPrivate = v),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 28),
+                          ],
+                          SizedBox(height: isCompactPhone ? 22.0 : 28.0),
                           PrimaryButton(
                             text: 'Create Club',
                             isLoading: _isSubmitting,
@@ -513,8 +534,117 @@ class _CreateBookClubScreenState extends State<CreateBookClubScreen> {
                                 : () => _handleCreate(effectiveSelectedBookId),
                           ),
                         ],
-                      ),
-                    ),
+                      );
+
+                      return SingleChildScrollView(
+                        keyboardDismissBehavior:
+                            ScrollViewKeyboardDismissBehavior.onDrag,
+                        padding: EdgeInsets.symmetric(
+                          horizontal: horizontalPadding,
+                          vertical: verticalPadding,
+                        ),
+                        child: Center(
+                          child: Form(
+                            key: _formKey,
+                            child: isWide
+                                ? ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                      maxWidth: 1080,
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        Text(
+                                          'Create Book Club',
+                                          style: TextStyle(
+                                            fontSize: titleFontSize,
+                                            fontWeight: FontWeight.bold,
+                                            color: colorScheme.primary,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 18),
+                                        ErrorBanner(message: _errorMessage),
+                                        Row(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Expanded(
+                                              flex: 4,
+                                              child: Column(
+                                                mainAxisSize: MainAxisSize.min,
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.stretch,
+                                                children: [
+                                                  _buildCoverSection(
+                                                    colorScheme: colorScheme,
+                                                    surfaceCardColor:
+                                                        colors.surfaceCard,
+                                                    textMutedColor:
+                                                        colors.textMuted,
+                                                    hasCover: hasCover,
+                                                    bannerHeight: bannerHeight,
+                                                    centerLabel: false,
+                                                  ),
+                                                  const SizedBox(height: 18),
+                                                  _buildOptionsCard(
+                                                    colorScheme: colorScheme,
+                                                    surfaceCardColor:
+                                                        colors.surfaceCard,
+                                                    textMutedColor:
+                                                        colors.textMuted,
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                            const SizedBox(width: 32),
+                                            Expanded(
+                                              flex: 6,
+                                              child: textFieldsAndSubmit,
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  )
+                                : ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                      maxWidth: 640,
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        Text(
+                                          'Create Book Club',
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            fontSize: titleFontSize,
+                                            fontWeight: FontWeight.bold,
+                                            color: colorScheme.primary,
+                                          ),
+                                        ),
+                                        SizedBox(
+                                          height: isCompactPhone ? 16 : 22,
+                                        ),
+                                        ErrorBanner(message: _errorMessage),
+                                        _buildCoverSection(
+                                          colorScheme: colorScheme,
+                                          surfaceCardColor: colors.surfaceCard,
+                                          textMutedColor: colors.textMuted,
+                                          hasCover: hasCover,
+                                          bannerHeight: bannerHeight,
+                                          centerLabel: true,
+                                        ),
+                                        SizedBox(height: fieldGap),
+                                        textFieldsAndSubmit,
+                                      ],
+                                    ),
+                                  ),
+                          ),
+                        ),
+                      );
+                    },
                   ),
                 ),
               ],

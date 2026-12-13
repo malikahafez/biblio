@@ -2,7 +2,6 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
-
 import '../../models/app_models.dart';
 import '../../services/auth_firestore_service.dart';
 import '../../services/spoiler_detection_service.dart';
@@ -132,6 +131,7 @@ class _BookClubDetailScreenState extends State<BookClubDetailScreen> {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      constraints: const BoxConstraints(maxWidth: 600),
       builder: (ctx) => StatefulBuilder(
         builder: (sheetCtx, setSheetState) => SafeArea(
           child: Padding(
@@ -216,9 +216,7 @@ class _BookClubDetailScreenState extends State<BookClubDetailScreen> {
                                 if (mounted) {
                                   ScaffoldMessenger.of(context).showSnackBar(
                                     SnackBar(
-                                      content: Text(
-                                        'Could not add comment: $e',
-                                      ),
+                                      content: Text('Could not add comment: $e'),
                                     ),
                                   );
                                 }
@@ -255,9 +253,8 @@ class _BookClubDetailScreenState extends State<BookClubDetailScreen> {
         final user = userSnap.data as AppUser?;
         final effectiveHideSpoilers =
             user?.hideSpoilersByDefault ?? widget.hideSpoilersByDefault;
-        final currentUsername = (user?.username.isNotEmpty ?? false)
-            ? user!.username
-            : 'Member';
+        final currentUsername =
+            (user?.username.isNotEmpty ?? false) ? user!.username : 'Member';
 
         return StreamBuilder(
           stream: _clubDetailStream,
@@ -286,8 +283,8 @@ class _BookClubDetailScreenState extends State<BookClubDetailScreen> {
                     : null;
                 final resolvedCoverUrl =
                     (dbClub?.coverUrl != null && dbClub!.coverUrl!.isNotEmpty)
-                    ? dbClub.coverUrl
-                    : (dbBook?.coverUrl ?? widget.bookCoverUrl);
+                        ? dbClub.coverUrl
+                        : (dbBook?.coverUrl ?? widget.bookCoverUrl);
 
                 return StreamBuilder(
                   stream: _userProgressStream,
@@ -325,13 +322,13 @@ class _BookClubDetailScreenState extends State<BookClubDetailScreen> {
                               final authorUser = userById[p.authorId];
                               final liveAvatarUrl =
                                   (authorUser?.profileImageUrl.isNotEmpty ??
-                                      false)
-                                  ? authorUser!.profileImageUrl
-                                  : p.authorAvatarUrl;
+                                          false)
+                                      ? authorUser!.profileImageUrl
+                                      : p.authorAvatarUrl;
                               final liveAuthorName =
                                   (authorUser?.username.isNotEmpty ?? false)
-                                  ? authorUser!.username
-                                  : p.authorName;
+                                      ? authorUser!.username
+                                      : p.authorName;
 
                               return DiscussionPostCard(
                                 postId: p.id,
@@ -382,19 +379,22 @@ class _BookClubDetailScreenState extends State<BookClubDetailScreen> {
                                   ) {
                                     final c = item as Map;
                                     final createdAt = c['createdAt'];
-                                    final formattedDate = createdAt is Timestamp
-                                        ? _formatPostDate(createdAt.toDate())
-                                        : '';
+                                    final formattedDate =
+                                        createdAt is Timestamp
+                                            ? _formatPostDate(
+                                                createdAt.toDate(),
+                                              )
+                                            : '';
                                     final commentAuthorId =
                                         (c['authorId'] as String?) ?? '';
                                     final commentAuthor =
                                         userById[commentAuthorId];
                                     final liveReplyAuthor =
                                         (commentAuthor?.username.isNotEmpty ??
-                                            false)
-                                        ? commentAuthor!.username
-                                        : ((c['authorName'] as String?) ??
-                                              'Member');
+                                                false)
+                                            ? commentAuthor!.username
+                                            : ((c['authorName'] as String?) ??
+                                                'Member');
                                     return <String, dynamic>{
                                       'id': (c['id'] as String?) ?? '',
                                       'authorName': liveReplyAuthor,
@@ -404,7 +404,7 @@ class _BookClubDetailScreenState extends State<BookClubDetailScreen> {
                                           (c['bodyText'] as String?) ?? '',
                                       'containsSpoiler':
                                           (c['containsSpoiler'] as bool?) ??
-                                          false,
+                                              false,
                                       'formattedDate': formattedDate,
                                       'reactions':
                                           (c['reactions'] as Map?) ?? const {},
@@ -416,10 +416,12 @@ class _BookClubDetailScreenState extends State<BookClubDetailScreen> {
                             } else {
                               postWidget = widget.latestPost;
                             }
+
                             final currentIssue = matchedProg.isNotEmpty
                                 ? (matchedProg.first as SerialProgressModel)
-                                      .currentIssue
+                                    .currentIssue
                                 : 1;
+
                             void handleOpenReader() {
                               if (resolvedBookId.isNotEmpty) {
                                 context.push(
@@ -454,109 +456,214 @@ class _BookClubDetailScreenState extends State<BookClubDetailScreen> {
                                         ),
                                       ),
                                       Expanded(
-                                        child: SingleChildScrollView(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 24,
-                                            vertical: 18,
-                                          ),
-                                          child: Column(
-                                            children: [
-                                              Text(
-                                                resolvedClubName,
-                                                textAlign: TextAlign.center,
-                                                style: TextStyle(
-                                                  fontSize: 26,
-                                                  fontWeight: FontWeight.bold,
-                                                  color: colorScheme.primary,
-                                                ),
-                                              ),
-                                              const SizedBox(height: 18),
-                                              CurrentSerialCard(
-                                                bookTitle: resolvedBookTitle,
-                                                coverUrl: resolvedCoverUrl,
-                                                progress: resolvedProgress,
-                                                onTap: handleOpenReader,
-                                                onAddNewSerial:
-                                                    handleOpenReader,
-                                              ),
-                                              const SizedBox(height: 22),
-                                              Text(
-                                                'Discussion',
-                                                style: TextStyle(
-                                                  fontSize: 24,
-                                                  fontWeight: FontWeight.bold,
-                                                  color: colorScheme.primary,
-                                                ),
-                                              ),
-                                              const SizedBox(height: 14),
-                                              if (isClubEnded) ...[
-                                                Container(
-                                                  width: double.infinity,
-                                                  margin: const EdgeInsets.only(
-                                                    bottom: 12,
+                                        child: LayoutBuilder(
+                                          builder: (context, constraints) {
+                                            final width = constraints.maxWidth;
+                                            final isCompactPhone = width < 380;
+                                            final isTablet =
+                                                width >= 600 && width < 840;
+                                            final isWide = width >= 840;
+
+                                            final horizontalPadding = isWide
+                                                ? 40.0
+                                                : isTablet
+                                                    ? 36.0
+                                                    : isCompactPhone
+                                                        ? 16.0
+                                                        : 24.0;
+                                            final verticalPadding =
+                                                isCompactPhone ? 14.0 : 18.0;
+
+                                            final titleFontSize = isWide
+                                                ? 28.0
+                                                : isCompactPhone
+                                                    ? 22.0
+                                                    : 26.0;
+                                            final sectionFontSize = isWide
+                                                ? 24.0
+                                                : isCompactPhone
+                                                    ? 20.0
+                                                    : 24.0;
+
+                                            final clubHeaderAndBook = Column(
+                                              mainAxisSize: MainAxisSize.min,
+                                              crossAxisAlignment: isWide
+                                                  ? CrossAxisAlignment.start
+                                                  : CrossAxisAlignment.center,
+                                              children: [
+                                                Text(
+                                                  resolvedClubName,
+                                                  textAlign: isWide
+                                                      ? TextAlign.start
+                                                      : TextAlign.center,
+                                                  style: TextStyle(
+                                                    fontSize: titleFontSize,
+                                                    fontWeight: FontWeight.bold,
+                                                    color: colorScheme.primary,
                                                   ),
-                                                  padding:
-                                                      const EdgeInsets.symmetric(
-                                                        horizontal: 14,
-                                                        vertical: 10,
+                                                ),
+                                                SizedBox(
+                                                  height: isCompactPhone
+                                                      ? 14
+                                                      : 18,
+                                                ),
+                                                CurrentSerialCard(
+                                                  bookTitle: resolvedBookTitle,
+                                                  coverUrl: resolvedCoverUrl,
+                                                  progress: resolvedProgress,
+                                                  onTap: handleOpenReader,
+                                                  onAddNewSerial:
+                                                      handleOpenReader,
+                                                ),
+                                              ],
+                                            );
+
+                                            final discussionSection = Column(
+                                              mainAxisSize: MainAxisSize.min,
+                                              crossAxisAlignment: isWide
+                                                  ? CrossAxisAlignment.start
+                                                  : CrossAxisAlignment.center,
+                                              children: [
+                                                Text(
+                                                  'Discussion',
+                                                  style: TextStyle(
+                                                    fontSize: sectionFontSize,
+                                                    fontWeight: FontWeight.bold,
+                                                    color: colorScheme.primary,
+                                                  ),
+                                                ),
+                                                SizedBox(
+                                                  height: isCompactPhone
+                                                      ? 10
+                                                      : 14,
+                                                ),
+                                                if (isClubEnded) ...[
+                                                  Container(
+                                                    width: double.infinity,
+                                                    margin:
+                                                        const EdgeInsets.only(
+                                                      bottom: 12,
+                                                    ),
+                                                    padding: const EdgeInsets
+                                                        .symmetric(
+                                                      horizontal: 14,
+                                                      vertical: 10,
+                                                    ),
+                                                    decoration: BoxDecoration(
+                                                      color: colors.surfaceCard,
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                        10,
                                                       ),
-                                                  decoration: BoxDecoration(
-                                                    color: colors.surfaceCard,
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                          10,
-                                                        ),
+                                                    ),
+                                                    child: Text(
+                                                      'This book club has ended. Discussions are read-only.',
+                                                      textAlign:
+                                                          TextAlign.center,
+                                                      style: TextStyle(
+                                                        fontSize: 12,
+                                                        color: colors.textMuted,
+                                                      ),
+                                                    ),
                                                   ),
-                                                  child: Text(
-                                                    'This book club has ended. Discussions are read-only.',
-                                                    textAlign: TextAlign.center,
-                                                    style: TextStyle(
-                                                      fontSize: 12,
-                                                      color: colors.textMuted,
+                                                ],
+                                                if (postWidget != null)
+                                                  postWidget
+                                                else
+                                                  Container(
+                                                    width: double.infinity,
+                                                    padding:
+                                                        const EdgeInsets.all(
+                                                      20,
+                                                    ),
+                                                    decoration: BoxDecoration(
+                                                      color: colors.surfaceCard,
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                        12,
+                                                      ),
+                                                    ),
+                                                    child: Text(
+                                                      'No discussion posts yet.',
+                                                      textAlign:
+                                                          TextAlign.center,
+                                                      style: TextStyle(
+                                                        color: colors.textMuted,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                Align(
+                                                  alignment:
+                                                      Alignment.centerRight,
+                                                  child: TextButton(
+                                                    onPressed: widget
+                                                        .onSeeAllDiscussions,
+                                                    child: Text(
+                                                      'see all',
+                                                      style: TextStyle(
+                                                        fontSize: 13,
+                                                        color: colors.textMuted,
+                                                      ),
                                                     ),
                                                   ),
                                                 ),
                                               ],
-                                              if (postWidget != null)
-                                                postWidget
-                                              else
-                                                Container(
-                                                  width: double.infinity,
-                                                  padding: const EdgeInsets.all(
-                                                    20,
-                                                  ),
-                                                  decoration: BoxDecoration(
-                                                    color: colors.surfaceCard,
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                          12,
-                                                        ),
-                                                  ),
-                                                  child: Text(
-                                                    'No discussion posts yet.',
-                                                    textAlign: TextAlign.center,
-                                                    style: TextStyle(
-                                                      color: colors.textMuted,
-                                                    ),
-                                                  ),
-                                                ),
-                                              Align(
-                                                alignment:
-                                                    Alignment.centerRight,
-                                                child: TextButton(
-                                                  onPressed: widget
-                                                      .onSeeAllDiscussions,
-                                                  child: Text(
-                                                    'see all',
-                                                    style: TextStyle(
-                                                      fontSize: 13,
-                                                      color: colors.textMuted,
-                                                    ),
-                                                  ),
-                                                ),
+                                            );
+
+                                            return SingleChildScrollView(
+                                              padding: EdgeInsets.symmetric(
+                                                horizontal: horizontalPadding,
+                                                vertical: verticalPadding,
                                               ),
-                                            ],
-                                          ),
+                                              child: Center(
+                                                child: isWide
+                                                    ? ConstrainedBox(
+                                                        constraints:
+                                                            const BoxConstraints(
+                                                          maxWidth: 1080,
+                                                        ),
+                                                        child: Row(
+                                                          crossAxisAlignment:
+                                                              CrossAxisAlignment
+                                                                  .start,
+                                                          children: [
+                                                            Expanded(
+                                                              flex: 4,
+                                                              child:
+                                                                  clubHeaderAndBook,
+                                                            ),
+                                                            const SizedBox(
+                                                              width: 32,
+                                                            ),
+                                                            Expanded(
+                                                              flex: 6,
+                                                              child:
+                                                                  discussionSection,
+                                                            ),
+                                                          ],
+                                                        ),
+                                                      )
+                                                    : ConstrainedBox(
+                                                        constraints:
+                                                            const BoxConstraints(
+                                                          maxWidth: 640,
+                                                        ),
+                                                        child: Column(
+                                                          children: [
+                                                            clubHeaderAndBook,
+                                                            SizedBox(
+                                                              height:
+                                                                  isCompactPhone
+                                                                      ? 18
+                                                                      : 22,
+                                                            ),
+                                                            discussionSection,
+                                                          ],
+                                                        ),
+                                                      ),
+                                              ),
+                                            );
+                                          },
                                         ),
                                       ),
                                     ],

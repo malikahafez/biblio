@@ -1,18 +1,15 @@
+import 'dart:async';
+import 'dart:typed_data';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:epubx/epubx.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
-
 import '../models/app_models.dart';
+import 'google_drive_media_service.dart';
 import 'gutendex_service.dart';
 import 'serial_cache_service.dart';
 import 'serial_splitter_service.dart';
-
-import 'dart:typed_data';
-
-import 'package:epubx/epubx.dart';
-import 'package:file_picker/file_picker.dart';
-
-import 'google_drive_media_service.dart';
 
 class CustomEpubImportResult {
   final String bookId;
@@ -58,16 +55,16 @@ class EpubUploadCancellationToken {
   }
 }
 
-class SerialImporterAndDeliveryService {
+class SerialImporterAndDeliveryService with WidgetsBindingObserver {
   SerialImporterAndDeliveryService({
     FirebaseFirestore? firestore,
     GutendexService? gutendexService,
     SerialSplitterService? splitterService,
     SerialCacheService? cacheService,
-  }) : _db = firestore ?? FirebaseFirestore.instance,
-       _gutendex = gutendexService ?? GutendexService(),
-       _splitter = splitterService ?? const SerialSplitterService(),
-       _cache = cacheService ?? SerialCacheService();
+  })  : _db = firestore ?? FirebaseFirestore.instance,
+        _gutendex = gutendexService ?? GutendexService(),
+        _splitter = splitterService ?? const SerialSplitterService(),
+        _cache = cacheService ?? SerialCacheService();
 
   final FirebaseFirestore _db;
   final GutendexService _gutendex;
@@ -77,6 +74,54 @@ class SerialImporterAndDeliveryService {
   late final _booksCol = _db.collection('books');
   late final _usersCol = _db.collection('users');
 
+  Timer? _schedulerTimer;
+  String? _scheduledUid;
+  bool _isSyncingDeliveries = false;
+  bool _observerAttached = false;
+
+  /// Starts an active foreground & app-resume scheduler so due serial issues
+  /// download automatically on time and emit push notifications.
+  void startForegroundDeliveryScheduler(String uid) {
+    if (uid.isEmpty) return;
+    _scheduledUid = uid;
+
+    if (!_observerAttached) {
+      WidgetsBinding.instance.addObserver(this);
+      _observerAttached = true;
+    }
+
+    _schedulerTimer?.cancel();
+    // Run an immediate check, then poll every 60 seconds while app is active
+    unawaited(syncScheduledDeliveries(uid).catchError((_) {}));
+    _schedulerTimer = Timer.periodic(const Duration(minutes: 1), (_) {
+      final activeUid = _scheduledUid;
+      if (activeUid != null && activeUid.isNotEmpty) {
+        unawaited(syncScheduledDeliveries(activeUid).catchError((_) {}));
+      }
+    });
+  }
+
+  /// Stops the foreground scheduler (call on sign-out or service disposal).
+  void stopForegroundDeliveryScheduler() {
+    _schedulerTimer?.cancel();
+    _schedulerTimer = null;
+    _scheduledUid = null;
+    if (_observerAttached) {
+      WidgetsBinding.instance.removeObserver(this);
+      _observerAttached = false;
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      final activeUid = _scheduledUid;
+      if (activeUid != null && activeUid.isNotEmpty) {
+        unawaited(syncScheduledDeliveries(activeUid).catchError((_) {}));
+      }
+    }
+  }
+
   static const List _defaultStarterCatalog = [
     {
       'id': 1342,
@@ -84,7 +129,8 @@ class SerialImporterAndDeliveryService {
       'author': 'Jane Austen',
       'year': 1813,
       'genres': ['Classics', 'Romance', 'Fiction'],
-      'summary': 'Elizabeth Bennet navigates pride, prejudice, and social expectations in Regency England.',
+      'summary':
+          'Elizabeth Bennet navigates pride, prejudice, and social expectations in Regency England.',
     },
     {
       'id': 84,
@@ -92,7 +138,8 @@ class SerialImporterAndDeliveryService {
       'author': 'Mary Shelley',
       'year': 1818,
       'genres': ['Classics', 'Gothic', 'Science Fiction'],
-      'summary': 'Victor Frankenstein brings a creature to life with tragic consequences for creator and creation alike.',
+      'summary':
+          'Victor Frankenstein brings a creature to life with tragic consequences for creator and creation alike.',
     },
     {
       'id': 11,
@@ -100,7 +147,8 @@ class SerialImporterAndDeliveryService {
       'author': 'Lewis Carroll',
       'year': 1865,
       'genres': ['Fantasy', 'Classics', 'Adventure'],
-      'summary': 'Alice tumbles down a rabbit hole into a whimsical world of riddles and eccentric characters.',
+      'summary':
+          'Alice tumbles down a rabbit hole into a whimsical world of riddles and eccentric characters.',
     },
     {
       'id': 1661,
@@ -108,7 +156,8 @@ class SerialImporterAndDeliveryService {
       'author': 'Arthur Conan Doyle',
       'year': 1892,
       'genres': ['Mystery', 'Detective', 'Classics'],
-      'summary': 'Twelve classic mysteries solved by detective Sherlock Holmes and Dr. John Watson.',
+      'summary':
+          'Twelve classic mysteries solved by detective Sherlock Holmes and Dr. John Watson.',
     },
     {
       'id': 2701,
@@ -116,7 +165,8 @@ class SerialImporterAndDeliveryService {
       'author': 'Herman Melville',
       'year': 1851,
       'genres': ['Adventure', 'Classics', 'Sea Stories'],
-      'summary': 'Captain Ahab leads the crew of the Pequod on an obsessive voyage across the seas.',
+      'summary':
+          'Captain Ahab leads the crew of the Pequod on an obsessive voyage across the seas.',
     },
   ];
 
@@ -132,10 +182,8 @@ class SerialImporterAndDeliveryService {
       '[GutendexImporter] Starting catalog import '
       '(searchQuery: $searchQuery, topic: $topic, page: $page, maxBooks: $maxBooksToImport)',
     );
-
     List dtos = [];
-    final useStarterIds =
-        (searchQuery == null || searchQuery.trim().isEmpty) &&
+    final useStarterIds = (searchQuery == null || searchQuery.trim().isEmpty) &&
         (topic == null || topic.trim().isEmpty);
 
     try {
@@ -143,7 +191,6 @@ class SerialImporterAndDeliveryService {
           .take(maxBooksToImport)
           .map((item) => (item as Map)['id'])
           .toList();
-
       debugPrint(
         '[GutendexImporter] Requesting book list from Gutendex API...',
       );
@@ -164,7 +211,6 @@ class SerialImporterAndDeliveryService {
       debugPrint(
         '[GutendexImporter] Switching to direct Project Gutenberg mirror fallback...',
       );
-
       dtos = _defaultStarterCatalog.take(maxBooksToImport).map((raw) {
         final item = raw as Map;
         final id = item['id'] as int;
@@ -183,14 +229,12 @@ class SerialImporterAndDeliveryService {
     }
 
     int importedCount = 0;
-
     for (final rawDto in dtos.take(maxBooksToImport)) {
       final dto = rawDto as GutendexBookDto;
       final bookId = 'gutenberg_${dto.gutendexId}';
       debugPrint(
         '[GutendexImporter] Processing "$bookId" ("${dto.title}" by ${dto.author})...',
       );
-
       try {
         final existing = await _booksCol.doc(bookId).get();
         if (existing.exists) {
@@ -231,7 +275,11 @@ class SerialImporterAndDeliveryService {
         debugPrint(
           '[GutendexImporter] Saving book metadata to Firestore: books/$bookId',
         );
-        await _booksCol.doc(bookId).set(book.toMap(), SetOptions(merge: true));
+        await _booksCol.doc(bookId).set({
+          ...book.toMap(),
+          'isPrivate': false,
+          'isCustomImport': false,
+        }, SetOptions(merge: true));
 
         final batch = _db.batch();
         final issuesCol = _booksCol.doc(bookId).collection('issues');
@@ -239,12 +287,10 @@ class SerialImporterAndDeliveryService {
           final issue = item as SerialIssueModel;
           batch.set(issuesCol.doc('issue_${issue.issueNumber}'), issue.toMap());
         }
-
         debugPrint(
           '[GutendexImporter] Committing ${splitIssues.length} issues for "$bookId"...',
         );
         await batch.commit();
-
         importedCount++;
         debugPrint(
           '[GutendexImporter] Successfully imported "$bookId" ($importedCount/$maxBooksToImport).',
@@ -279,6 +325,37 @@ class SerialImporterAndDeliveryService {
         'Access denied: this custom serialized book is private to its uploader.',
       );
     }
+  }
+
+  /// Writes an in-app + FCM-trigger notification when a new serial issue unlocks.
+  Future<void> _createSerialUnlockNotification({
+    required String uid,
+    required String bookId,
+    required String bookTitle,
+    required int issueNumber,
+    required String issueTitle,
+  }) async {
+    if (uid.isEmpty) return;
+
+    final userDoc = await _usersCol.doc(uid).get();
+    final userData = userDoc.data() ?? const <String, dynamic>{};
+    final pushEnabled = (userData['pushNotificationsEnabled'] as bool?) ?? true;
+
+    final displayIssue = issueTitle.trim().isNotEmpty
+        ? issueTitle.trim()
+        : 'Issue $issueNumber';
+
+    await _usersCol.doc(uid).collection('notifications').add({
+      'type': 'serial_unlock',
+      'title': 'New Issue Unlocked',
+      'body': '$displayIssue of $bookTitle is ready to read!',
+      'route': '/reader/$bookId?issue=$issueNumber',
+      'bookId': bookId,
+      'issueNumber': issueNumber,
+      'isRead': false,
+      'deliverPush': pushEnabled,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
   }
 
   /// Downloads a single issue from Firestore and saves it in local Hive cache.
@@ -341,8 +418,8 @@ class SerialImporterAndDeliveryService {
       uid: uid,
     );
 
-    final useCustom =
-        isPremiumUser && (customIntervalHours != null || customDeliveryHour != null);
+    final useCustom = isPremiumUser &&
+        (customIntervalHours != null || customDeliveryHour != null);
     final intervalHours = useCustom ? (customIntervalHours ?? 24) : 24;
     final deliveryHour = useCustom ? (customDeliveryHour ?? 9) : 9;
     final now = DateTime.now();
@@ -382,11 +459,18 @@ class SerialImporterAndDeliveryService {
       updatedAt: now,
     );
 
-    await _usersCol
-        .doc(uid)
-        .collection('serial_progress')
-        .doc(bookId)
-        .set(progress.toMap(), SetOptions(merge: true));
+    await _usersCol.doc(uid).collection('serial_progress').doc(bookId).set({
+      ...progress.toMap(),
+      'unlockedIssuesCount': 1,
+      'totalIssues': book.totalIssues,
+      'intervalHours': intervalHours,
+      'preferredDeliveryHour': deliveryHour,
+      'lastDeliveredAt': Timestamp.fromDate(now),
+      'nextDeliveryAt': Timestamp.fromDate(nextDelivery),
+    }, SetOptions(merge: true));
+
+    // Start foreground scheduler so subsequent issues unlock on schedule
+    startForegroundDeliveryScheduler(uid);
 
     return schedule;
   }
@@ -420,54 +504,96 @@ class SerialImporterAndDeliveryService {
       'nextDeliveryAt': Timestamp.fromDate(nextDelivery),
       'updatedAt': Timestamp.fromDate(now),
     }, SetOptions(merge: true));
+
+    await _usersCol.doc(uid).collection('serial_progress').doc(bookId).set({
+      'intervalHours': intervalHours,
+      'preferredDeliveryHour': preferredDeliveryHour,
+      'nextDeliveryAt': Timestamp.fromDate(nextDelivery),
+      'updatedAt': Timestamp.fromDate(now),
+    }, SetOptions(merge: true));
+
+    startForegroundDeliveryScheduler(uid);
   }
 
-  /// 3. Checks active subscriptions and downloads any consecutive issues due on schedule.
+  /// 3. Checks active subscriptions, downloads due issues to Hive cache,
+  /// updates `serial_progress`, and emits push notifications for newly unlocked issues.
   Future<void> syncScheduledDeliveries(String uid) async {
-    final snap = await _usersCol
-        .doc(uid)
-        .collection('serial_schedules')
-        .where('status', isEqualTo: 'subscribed')
-        .get();
+    if (uid.isEmpty || _isSyncingDeliveries) return;
+    _isSyncingDeliveries = true;
 
-    final now = DateTime.now();
+    try {
+      final snap = await _usersCol
+          .doc(uid)
+          .collection('serial_schedules')
+          .where('status', isEqualTo: 'subscribed')
+          .get();
 
-    for (final doc in snap.docs) {
-      final schedule = SerialSubscriptionSchedule.fromMap(doc.id, doc.data());
-      if (schedule.highestDownloadedIssue >= schedule.totalIssues) continue;
-      if (now.isBefore(schedule.nextDeliveryAt)) continue;
+      final now = DateTime.now();
+      for (final doc in snap.docs) {
+        final schedule = SerialSubscriptionSchedule.fromMap(doc.id, doc.data());
+        if (schedule.highestDownloadedIssue >= schedule.totalIssues) continue;
+        if (now.isBefore(schedule.nextDeliveryAt)) continue;
 
-      final elapsedHours = now.difference(schedule.nextDeliveryAt).inHours;
-      final dueCount = 1 + (elapsedHours ~/ schedule.intervalHours);
-      final targetIssue = (schedule.highestDownloadedIssue + dueCount).clamp(
-        1,
-        schedule.totalIssues,
-      );
-
-      for (
-        int issueNum = schedule.highestDownloadedIssue + 1;
-        issueNum <= targetIssue;
-        issueNum++
-      ) {
-        await downloadIssueToCache(
-          bookId: schedule.bookId,
-          issueNumber: issueNum,
+        final elapsedHours = now.difference(schedule.nextDeliveryAt).inHours;
+        final safeInterval =
+            schedule.intervalHours < 1 ? 24 : schedule.intervalHours;
+        final dueCount = 1 + (elapsedHours ~/ safeInterval);
+        final targetIssue = (schedule.highestDownloadedIssue + dueCount).clamp(
+          1,
+          schedule.totalIssues,
         );
+
+        final bookDoc = await _booksCol.doc(schedule.bookId).get();
+        final bookTitle =
+            (bookDoc.data()?['title'] as String?) ?? 'Your Serial';
+
+        int lastUnlockedIssue = schedule.highestDownloadedIssue;
+        for (int issueNum = schedule.highestDownloadedIssue + 1;
+            issueNum <= targetIssue;
+            issueNum++) {
+          final downloadedIssue = await downloadIssueToCache(
+            bookId: schedule.bookId,
+            issueNumber: issueNum,
+            uid: uid,
+          );
+          lastUnlockedIssue = issueNum;
+
+          await _createSerialUnlockNotification(
+            uid: uid,
+            bookId: schedule.bookId,
+            bookTitle: bookTitle,
+            issueNumber: issueNum,
+            issueTitle: downloadedIssue.title,
+          );
+        }
+
+        final nextDelivery = _computeNextDelivery(
+          from: now,
+          intervalHours: safeInterval,
+          preferredHour: schedule.preferredDeliveryHour,
+          useCustomHour: schedule.isCustomSchedule,
+        );
+
+        await doc.reference.set({
+          'highestDownloadedIssue': lastUnlockedIssue,
+          'lastDownloadedAt': Timestamp.fromDate(now),
+          'nextDeliveryAt': Timestamp.fromDate(nextDelivery),
+          'updatedAt': Timestamp.fromDate(now),
+        }, SetOptions(merge: true));
+
+        await _usersCol
+            .doc(uid)
+            .collection('serial_progress')
+            .doc(schedule.bookId)
+            .set({
+          'unlockedIssuesCount': lastUnlockedIssue,
+          'lastDeliveredAt': Timestamp.fromDate(now),
+          'nextDeliveryAt': Timestamp.fromDate(nextDelivery),
+          'updatedAt': Timestamp.fromDate(now),
+        }, SetOptions(merge: true));
       }
-
-      final nextDelivery = _computeNextDelivery(
-        from: now,
-        intervalHours: schedule.intervalHours,
-        preferredHour: schedule.preferredDeliveryHour,
-        useCustomHour: schedule.isCustomSchedule,
-      );
-
-      await doc.reference.set({
-        'highestDownloadedIssue': targetIssue,
-        'lastDownloadedAt': Timestamp.fromDate(now),
-        'nextDeliveryAt': Timestamp.fromDate(nextDelivery),
-        'updatedAt': Timestamp.fromDate(now),
-      }, SetOptions(merge: true));
+    } finally {
+      _isSyncingDeliveries = false;
     }
   }
 
@@ -508,12 +634,17 @@ class SerialImporterAndDeliveryService {
   }) {
     final baseNext = from.add(Duration(hours: intervalHours));
     if (!useCustomHour) return baseNext;
-    return DateTime(
+    final candidate = DateTime(
       baseNext.year,
       baseNext.month,
       baseNext.day,
       preferredHour.clamp(0, 23),
     );
+    // Ensure custom preferredHour never schedules in the past
+    if (!candidate.isAfter(from)) {
+      return candidate.add(const Duration(days: 1));
+    }
+    return candidate;
   }
 
   Stream<SerialSubscriptionSchedule?> streamSchedule(
@@ -526,9 +657,9 @@ class SerialImporterAndDeliveryService {
         .doc(bookId)
         .snapshots()
         .map((doc) {
-          if (!doc.exists || doc.data() == null) return null;
-          return SerialSubscriptionSchedule.fromMap(doc.id, doc.data()!);
-        });
+      if (!doc.exists || doc.data() == null) return null;
+      return SerialSubscriptionSchedule.fromMap(doc.id, doc.data()!);
+    });
   }
 
   Future<void> setSerialPaused({
@@ -538,20 +669,21 @@ class SerialImporterAndDeliveryService {
   }) async {
     final newStatus = isPaused ? 'paused' : 'subscribed';
     final now = Timestamp.fromDate(DateTime.now());
-
     await _usersCol.doc(uid).collection('serial_schedules').doc(bookId).set({
       'status': newStatus,
       'updatedAt': now,
     }, SetOptions(merge: true));
-
     await _usersCol.doc(uid).collection('serial_progress').doc(bookId).set({
       'status': newStatus,
       'isPaused': isPaused,
       'updatedAt': now,
     }, SetOptions(merge: true));
+
+    if (!isPaused) {
+      startForegroundDeliveryScheduler(uid);
+    }
   }
 
-  // Inside SerialImporterAndDeliveryService:
   Future<CustomEpubImportResult?> pickAndSerializeCustomEpub({
     required String uid,
     required bool isPremiumUser,
@@ -566,10 +698,8 @@ class SerialImporterAndDeliveryService {
         'Custom EPUB serialization is a Biblio Premium feature.',
       );
     }
-    final userDoc = await FirebaseFirestore.instance
-        .collection('users')
-        .doc(uid)
-        .get();
+    final userDoc =
+        await FirebaseFirestore.instance.collection('users').doc(uid).get();
     final status = userDoc.data()?['subscriptionStatus'] as String? ?? 'free';
     if (status != 'premium') {
       throw StateError(
@@ -599,13 +729,13 @@ class SerialImporterAndDeliveryService {
     final resolvedTitle = (customTitle?.trim().isNotEmpty ?? false)
         ? customTitle!.trim()
         : ((epubBook.Title?.trim().isNotEmpty ?? false)
-              ? epubBook.Title!.trim()
-              : fallbackTitle);
+            ? epubBook.Title!.trim()
+            : fallbackTitle);
     final resolvedAuthor = (customAuthor?.trim().isNotEmpty ?? false)
         ? customAuthor!.trim()
         : ((epubBook.Author?.trim().isNotEmpty ?? false)
-              ? epubBook.Author!.trim()
-              : 'Custom Import');
+            ? epubBook.Author!.trim()
+            : 'Custom Import');
 
     final rawChapters = epubBook.Chapters ?? const <EpubChapter>[];
     final List serializedIssues = [];
@@ -656,9 +786,8 @@ class SerialImporterAndDeliveryService {
         .replaceAll(RegExp(r'^_|_$'), '');
     final driveUrl = await driveService.uploadCustomEpubFile(
       uid: uid,
-      serialSlug: slug.isEmpty
-          ? '${DateTime.now().millisecondsSinceEpoch}'
-          : slug,
+      serialSlug:
+          slug.isEmpty ? '${DateTime.now().millisecondsSinceEpoch}' : slug,
       epubBytes: bytes,
     );
 
@@ -685,11 +814,18 @@ class SerialImporterAndDeliveryService {
     final batch = firestore.batch();
     for (final issue in serializedIssues) {
       final issueNum = issue['issueNumber'] as int;
-      final issueRef = bookRef.collection('issues').doc('$issueNum');
+      final content = issue['content'] as String;
+      final wordCount = content
+          .split(RegExp(r'\s+'))
+          .where((w) => w.isNotEmpty)
+          .length;
+      final issueRef = bookRef.collection('issues').doc('issue_$issueNum');
       batch.set(issueRef, {
+        'bookId': bookRef.id,
         'issueNumber': issueNum,
         'title': issue['title'],
-        'content': issue['content'],
+        'content': content,
+        'wordCount': wordCount,
         'releaseDate': Timestamp.fromDate(now),
       });
     }
@@ -727,10 +863,8 @@ class SerialImporterAndDeliveryService {
         'Custom EPUB serialization is a Biblio Premium feature.',
       );
     }
-    final userDoc = await FirebaseFirestore.instance
-        .collection('users')
-        .doc(uid)
-        .get();
+    final userDoc =
+        await FirebaseFirestore.instance.collection('users').doc(uid).get();
     cancelToken.throwIfCancelled();
 
     final status = userDoc.data()?['subscriptionStatus'] as String? ?? 'free';
@@ -761,13 +895,13 @@ class SerialImporterAndDeliveryService {
     final resolvedTitle = (customTitle?.trim().isNotEmpty ?? false)
         ? customTitle!.trim()
         : ((epubBook.Title?.trim().isNotEmpty ?? false)
-              ? epubBook.Title!.trim()
-              : fallbackTitle);
+            ? epubBook.Title!.trim()
+            : fallbackTitle);
     final resolvedAuthor = (customAuthor?.trim().isNotEmpty ?? false)
         ? customAuthor!.trim()
         : ((epubBook.Author?.trim().isNotEmpty ?? false)
-              ? epubBook.Author!.trim()
-              : 'Custom Import');
+            ? epubBook.Author!.trim()
+            : 'Custom Import');
 
     final rawChapters = epubBook.Chapters ?? const <EpubChapter>[];
     final List serializedIssues = [];
@@ -822,9 +956,8 @@ class SerialImporterAndDeliveryService {
         .replaceAll(RegExp(r'^_|_$'), '');
     final driveUrl = await driveService.uploadCustomEpubFile(
       uid: uid,
-      serialSlug: slug.isEmpty
-          ? '${DateTime.now().millisecondsSinceEpoch}'
-          : slug,
+      serialSlug:
+          slug.isEmpty ? '${DateTime.now().millisecondsSinceEpoch}' : slug,
       epubBytes: bytes,
     );
     cancelToken.throwIfCancelled();
@@ -881,7 +1014,6 @@ class SerialImporterAndDeliveryService {
         isPremiumUser: true,
       );
     } on EpubUploadCancelledException {
-      // Clean up partial Firestore document if user cancelled during save
       await bookRef.delete().catchError((_) {});
       rethrow;
     }

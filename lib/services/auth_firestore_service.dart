@@ -187,9 +187,8 @@ class AuthFirestoreService {
         .where('isPrivate', isEqualTo: false)
         .snapshots()
         .map(
-          (snap) => snap.docs
-              .map((doc) => BookModel.fromSnapshot(doc))
-              .toList(),
+          (snap) =>
+              snap.docs.map((doc) => BookModel.fromSnapshot(doc)).toList(),
         )
         .handleError((_) => <BookModel>[]);
 
@@ -201,9 +200,8 @@ class AuthFirestoreService {
         .where('importedByUid', isEqualTo: currentUid)
         .snapshots()
         .map(
-          (snap) => snap.docs
-              .map((doc) => BookModel.fromSnapshot(doc))
-              .toList(),
+          (snap) =>
+              snap.docs.map((doc) => BookModel.fromSnapshot(doc)).toList(),
         )
         .handleError((_) => <BookModel>[]);
 
@@ -225,21 +223,15 @@ class AuthFirestoreService {
         }
       }
 
-      final sub1 = publicBooksStream.listen(
-        (list) {
-          latestPublic = list;
-          emitMerged();
-        },
-        onError: (_) => emitMerged(),
-      );
+      final sub1 = publicBooksStream.listen((list) {
+        latestPublic = list;
+        emitMerged();
+      }, onError: (_) => emitMerged());
 
-      final sub2 = ownedPrivateStream.listen(
-        (list) {
-          latestOwned = list;
-          emitMerged();
-        },
-        onError: (_) => emitMerged(),
-      );
+      final sub2 = ownedPrivateStream.listen((list) {
+        latestOwned = list;
+        emitMerged();
+      }, onError: (_) => emitMerged());
 
       controller.onCancel = () async {
         await sub1.cancel();
@@ -540,8 +532,9 @@ class AuthFirestoreService {
     if (updateGenre) updates['genre'] = genre;
     if (updateMaxParticipants) updates['maxParticipants'] = maxParticipants;
     if (updateDeadline) {
-      updates['deadline'] =
-          deadline != null ? Timestamp.fromDate(deadline) : null;
+      updates['deadline'] = deadline != null
+          ? Timestamp.fromDate(deadline)
+          : null;
     }
 
     await _clubsCol.doc(clubId).set(updates, SetOptions(merge: true));
@@ -949,19 +942,17 @@ class AuthFirestoreService {
         .where('issueNumber', isEqualTo: issueNumber)
         .snapshots()
         .map((snap) {
-      final list = snap.docs.map((doc) {
-        final data = doc.data();
-        return {
-          'id': doc.id,
-          ...data,
-        };
-      }).toList();
-      list.sort(
-        (a, b) => ((a['startOffset'] as num?)?.toInt() ?? 0)
-            .compareTo((b['startOffset'] as num?)?.toInt() ?? 0),
-      );
-      return list;
-    });
+          final list = snap.docs.map((doc) {
+            final data = doc.data();
+            return {'id': doc.id, ...data};
+          }).toList();
+          list.sort(
+            (a, b) => ((a['startOffset'] as num?)?.toInt() ?? 0).compareTo(
+              (b['startOffset'] as num?)?.toInt() ?? 0,
+            ),
+          );
+          return list;
+        });
   }
 
   /// Creates or updates a highlight on a selected text range, with an optional note.
@@ -1017,11 +1008,9 @@ class AuthFirestoreService {
         .doc(highlightId)
         .delete();
   }
+
   //search book clubs by id or invite link
-  Stream streamClubByIdOrInviteCode({
-    String? clubId,
-    String? inviteCode,
-  }) {
+  Stream streamClubByIdOrInviteCode({String? clubId, String? inviteCode}) {
     final trimmedId = (clubId ?? '').trim();
     final trimmedCode = (inviteCode ?? '').trim().toUpperCase();
 
@@ -1049,9 +1038,9 @@ class AuthFirestoreService {
           .limit(1)
           .snapshots()
           .map((snap) {
-        if (snap.docs.isEmpty) return null;
-        return BookClubModel.fromSnapshot(snap.docs.first);
-      });
+            if (snap.docs.isEmpty) return null;
+            return BookClubModel.fromSnapshot(snap.docs.first);
+          });
     }
 
     return Stream.value(null);
@@ -1063,10 +1052,9 @@ class AuthFirestoreService {
     required String profileImageUrl,
   }) async {
     if (uid.isEmpty) return;
-    await _db.collection('users').doc(uid).set(
-      {'profileImageUrl': profileImageUrl},
-      SetOptions(merge: true),
-    );
+    await _db.collection('users').doc(uid).set({
+      'profileImageUrl': profileImageUrl,
+    }, SetOptions(merge: true));
   }
 
   Future updateBookClubCoverImage({
@@ -1074,9 +1062,40 @@ class AuthFirestoreService {
     required String coverUrl,
   }) async {
     if (clubId.isEmpty) return;
-    await _db.collection('book_clubs').doc(clubId).set(
-      {'coverUrl': coverUrl},
-      SetOptions(merge: true),
-    );
+    await _db.collection('book_clubs').doc(clubId).set({
+      'coverUrl': coverUrl,
+    }, SetOptions(merge: true));
+  }
+
+  /// Creates an in-app + FCM-trigger notification document for [recipientUid].
+  Future<void> createUserNotification({
+    required String recipientUid,
+    required String
+    type, // 'club_post' | 'club_comment' | 'reaction' | 'serial_unlock'
+    required String title,
+    required String body,
+    String? route,
+    String? actorUid,
+    String? clubId,
+    String? bookId,
+  }) async {
+    if (recipientUid.isEmpty || recipientUid == actorUid) return;
+
+    final userDoc = await _usersCol.doc(recipientUid).get();
+    final userData = userDoc.data() as Map<String, dynamic>? ?? const {};
+    final pushEnabled = (userData['pushNotificationsEnabled'] as bool?) ?? true;
+
+    await _usersCol.doc(recipientUid).collection('notifications').add({
+      'type': type,
+      'title': title,
+      'body': body,
+      'route': route ?? '',
+      'actorUid': actorUid ?? '',
+      'clubId': clubId ?? '',
+      'bookId': bookId ?? '',
+      'isRead': false,
+      'deliverPush': pushEnabled,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
   }
 }

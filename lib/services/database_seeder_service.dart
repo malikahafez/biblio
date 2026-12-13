@@ -429,19 +429,23 @@ class DatabaseSeederService {
     return resultsByGutendexId;
   }
 
-  /// Backfills `'isPrivate': false` on any public catalog books missing the field.
+  /// Backfills `'isPrivate': false` on public catalog books missing the field
+  /// without touching other users' private custom imports.
   Future<void> ensurePublicBooksTagged() async {
     try {
-      final snap = await _db.collection('books').get();
+      // Only inspect seeded Gutendex catalog books (guaranteed public)
+      final snap = await _db
+          .collection('books')
+          .where('gutendexId', isGreaterThan: 0)
+          .get();
       final batch = _db.batch();
       bool hasUpdates = false;
       for (final doc in snap.docs) {
         final data = doc.data();
         if (!data.containsKey('isPrivate')) {
-          final isCustom = (data['isCustomImport'] as bool?) ?? false;
           batch.set(
             doc.reference,
-            {'isPrivate': isCustom},
+            {'isPrivate': false, 'isCustomImport': false},
             SetOptions(merge: true),
           );
           hasUpdates = true;
@@ -451,7 +455,7 @@ class DatabaseSeederService {
         await batch.commit();
       }
     } catch (_) {
-      // Safe no-op if a non-owner lacks permission to read another user's private doc
+      // Safe no-op
     }
   }
 

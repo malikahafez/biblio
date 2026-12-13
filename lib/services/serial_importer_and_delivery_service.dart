@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:typed_data';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:epubx/epubx.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+
 import '../models/app_models.dart';
 import 'google_drive_media_service.dart';
 import 'gutendex_service.dart';
@@ -61,10 +63,10 @@ class SerialImporterAndDeliveryService with WidgetsBindingObserver {
     GutendexService? gutendexService,
     SerialSplitterService? splitterService,
     SerialCacheService? cacheService,
-  })  : _db = firestore ?? FirebaseFirestore.instance,
-        _gutendex = gutendexService ?? GutendexService(),
-        _splitter = splitterService ?? const SerialSplitterService(),
-        _cache = cacheService ?? SerialCacheService();
+  }) : _db = firestore ?? FirebaseFirestore.instance,
+       _gutendex = gutendexService ?? GutendexService(),
+       _splitter = splitterService ?? const SerialSplitterService(),
+       _cache = cacheService ?? SerialCacheService();
 
   final FirebaseFirestore _db;
   final GutendexService _gutendex;
@@ -129,8 +131,7 @@ class SerialImporterAndDeliveryService with WidgetsBindingObserver {
       'author': 'Jane Austen',
       'year': 1813,
       'genres': ['Classics', 'Romance', 'Fiction'],
-      'summary':
-          'Elizabeth Bennet navigates pride, prejudice, and social expectations in Regency England.',
+      'summary': 'Elizabeth Bennet navigates pride, prejudice, and social expectations in Regency England.',
     },
     {
       'id': 84,
@@ -138,8 +139,7 @@ class SerialImporterAndDeliveryService with WidgetsBindingObserver {
       'author': 'Mary Shelley',
       'year': 1818,
       'genres': ['Classics', 'Gothic', 'Science Fiction'],
-      'summary':
-          'Victor Frankenstein brings a creature to life with tragic consequences for creator and creation alike.',
+      'summary': 'Victor Frankenstein brings a creature to life with tragic consequences for creator and creation alike.',
     },
     {
       'id': 11,
@@ -147,8 +147,7 @@ class SerialImporterAndDeliveryService with WidgetsBindingObserver {
       'author': 'Lewis Carroll',
       'year': 1865,
       'genres': ['Fantasy', 'Classics', 'Adventure'],
-      'summary':
-          'Alice tumbles down a rabbit hole into a whimsical world of riddles and eccentric characters.',
+      'summary': 'Alice tumbles down a rabbit hole into a whimsical world of riddles and eccentric characters.',
     },
     {
       'id': 1661,
@@ -156,8 +155,7 @@ class SerialImporterAndDeliveryService with WidgetsBindingObserver {
       'author': 'Arthur Conan Doyle',
       'year': 1892,
       'genres': ['Mystery', 'Detective', 'Classics'],
-      'summary':
-          'Twelve classic mysteries solved by detective Sherlock Holmes and Dr. John Watson.',
+      'summary': 'Twelve classic mysteries solved by detective Sherlock Holmes and Dr. John Watson.',
     },
     {
       'id': 2701,
@@ -165,8 +163,7 @@ class SerialImporterAndDeliveryService with WidgetsBindingObserver {
       'author': 'Herman Melville',
       'year': 1851,
       'genres': ['Adventure', 'Classics', 'Sea Stories'],
-      'summary':
-          'Captain Ahab leads the crew of the Pequod on an obsessive voyage across the seas.',
+      'summary': 'Captain Ahab leads the crew of the Pequod on an obsessive voyage across the seas.',
     },
   ];
 
@@ -183,7 +180,8 @@ class SerialImporterAndDeliveryService with WidgetsBindingObserver {
       '(searchQuery: $searchQuery, topic: $topic, page: $page, maxBooks: $maxBooksToImport)',
     );
     List dtos = [];
-    final useStarterIds = (searchQuery == null || searchQuery.trim().isEmpty) &&
+    final useStarterIds =
+        (searchQuery == null || searchQuery.trim().isEmpty) &&
         (topic == null || topic.trim().isEmpty);
 
     try {
@@ -312,7 +310,8 @@ class SerialImporterAndDeliveryService with WidgetsBindingObserver {
       throw Exception('Book ${bookDoc.id} not found on server.');
     }
     final data = bookDoc.data() as Map<String, dynamic>;
-    final isPrivate = (data['isPrivate'] as bool?) ??
+    final isPrivate =
+        (data['isPrivate'] as bool?) ??
         (data['isCustomImport'] as bool?) ??
         false;
     if (!isPrivate) return;
@@ -412,13 +411,10 @@ class SerialImporterAndDeliveryService with WidgetsBindingObserver {
     }
 
     // Download Issue 1 immediately on subscribe
-    await downloadIssueToCache(
-      bookId: bookId,
-      issueNumber: 1,
-      uid: uid,
-    );
+    await downloadIssueToCache(bookId: bookId, issueNumber: 1, uid: uid);
 
-    final useCustom = isPremiumUser &&
+    final useCustom =
+        isPremiumUser &&
         (customIntervalHours != null || customDeliveryHour != null);
     final intervalHours = useCustom ? (customIntervalHours ?? 24) : 24;
     final deliveryHour = useCustom ? (customDeliveryHour ?? 9) : 9;
@@ -530,67 +526,76 @@ class SerialImporterAndDeliveryService with WidgetsBindingObserver {
 
       final now = DateTime.now();
       for (final doc in snap.docs) {
-        final schedule = SerialSubscriptionSchedule.fromMap(doc.id, doc.data());
-        if (schedule.highestDownloadedIssue >= schedule.totalIssues) continue;
-        if (now.isBefore(schedule.nextDeliveryAt)) continue;
+        try {
+          final schedule = SerialSubscriptionSchedule.fromMap(
+            doc.id,
+            doc.data(),
+          );
+          if (schedule.highestDownloadedIssue >= schedule.totalIssues) continue;
+          if (now.isBefore(schedule.nextDeliveryAt)) continue;
 
-        final elapsedHours = now.difference(schedule.nextDeliveryAt).inHours;
-        final safeInterval =
-            schedule.intervalHours < 1 ? 24 : schedule.intervalHours;
-        final dueCount = 1 + (elapsedHours ~/ safeInterval);
-        final targetIssue = (schedule.highestDownloadedIssue + dueCount).clamp(
-          1,
-          schedule.totalIssues,
-        );
+          final elapsedHours = now.difference(schedule.nextDeliveryAt).inHours;
+          final safeInterval = schedule.intervalHours < 1
+              ? 24
+              : schedule.intervalHours;
+          final dueCount = 1 + (elapsedHours ~/ safeInterval);
+          final targetIssue = (schedule.highestDownloadedIssue + dueCount)
+              .clamp(1, schedule.totalIssues);
 
-        final bookDoc = await _booksCol.doc(schedule.bookId).get();
-        final bookTitle =
-            (bookDoc.data()?['title'] as String?) ?? 'Your Serial';
+          final bookDoc = await _booksCol.doc(schedule.bookId).get();
+          _assertBookAccess(bookDoc, uid);
+          final bookTitle =
+              (bookDoc.data()?['title'] as String?) ?? 'Your Serial';
 
-        int lastUnlockedIssue = schedule.highestDownloadedIssue;
-        for (int issueNum = schedule.highestDownloadedIssue + 1;
+          int lastUnlockedIssue = schedule.highestDownloadedIssue;
+          for (
+            int issueNum = schedule.highestDownloadedIssue + 1;
             issueNum <= targetIssue;
-            issueNum++) {
-          final downloadedIssue = await downloadIssueToCache(
-            bookId: schedule.bookId,
-            issueNumber: issueNum,
-            uid: uid,
-          );
-          lastUnlockedIssue = issueNum;
+            issueNum++
+          ) {
+            final downloadedIssue = await downloadIssueToCache(
+              bookId: schedule.bookId,
+              issueNumber: issueNum,
+              uid: uid,
+            );
+            lastUnlockedIssue = issueNum;
 
-          await _createSerialUnlockNotification(
-            uid: uid,
-            bookId: schedule.bookId,
-            bookTitle: bookTitle,
-            issueNumber: issueNum,
-            issueTitle: downloadedIssue.title,
+            await _createSerialUnlockNotification(
+              uid: uid,
+              bookId: schedule.bookId,
+              bookTitle: bookTitle,
+              issueNumber: issueNum,
+              issueTitle: downloadedIssue.title,
+            );
+          }
+
+          final nextDelivery = _computeNextDelivery(
+            from: now,
+            intervalHours: safeInterval,
+            preferredHour: schedule.preferredDeliveryHour,
+            useCustomHour: schedule.isCustomSchedule,
           );
+
+          await doc.reference.set({
+            'highestDownloadedIssue': lastUnlockedIssue,
+            'lastDownloadedAt': Timestamp.fromDate(now),
+            'nextDeliveryAt': Timestamp.fromDate(nextDelivery),
+            'updatedAt': Timestamp.fromDate(now),
+          }, SetOptions(merge: true));
+
+          await _usersCol
+              .doc(uid)
+              .collection('serial_progress')
+              .doc(schedule.bookId)
+              .set({
+                'unlockedIssuesCount': lastUnlockedIssue,
+                'lastDeliveredAt': Timestamp.fromDate(now),
+                'nextDeliveryAt': Timestamp.fromDate(nextDelivery),
+                'updatedAt': Timestamp.fromDate(now),
+              }, SetOptions(merge: true));
+        } catch (e) {
+          debugPrint('[SerialDelivery] Skipped schedule ${doc.id}: $e');
         }
-
-        final nextDelivery = _computeNextDelivery(
-          from: now,
-          intervalHours: safeInterval,
-          preferredHour: schedule.preferredDeliveryHour,
-          useCustomHour: schedule.isCustomSchedule,
-        );
-
-        await doc.reference.set({
-          'highestDownloadedIssue': lastUnlockedIssue,
-          'lastDownloadedAt': Timestamp.fromDate(now),
-          'nextDeliveryAt': Timestamp.fromDate(nextDelivery),
-          'updatedAt': Timestamp.fromDate(now),
-        }, SetOptions(merge: true));
-
-        await _usersCol
-            .doc(uid)
-            .collection('serial_progress')
-            .doc(schedule.bookId)
-            .set({
-          'unlockedIssuesCount': lastUnlockedIssue,
-          'lastDeliveredAt': Timestamp.fromDate(now),
-          'nextDeliveryAt': Timestamp.fromDate(nextDelivery),
-          'updatedAt': Timestamp.fromDate(now),
-        }, SetOptions(merge: true));
       }
     } finally {
       _isSyncingDeliveries = false;
@@ -657,9 +662,9 @@ class SerialImporterAndDeliveryService with WidgetsBindingObserver {
         .doc(bookId)
         .snapshots()
         .map((doc) {
-      if (!doc.exists || doc.data() == null) return null;
-      return SerialSubscriptionSchedule.fromMap(doc.id, doc.data()!);
-    });
+          if (!doc.exists || doc.data() == null) return null;
+          return SerialSubscriptionSchedule.fromMap(doc.id, doc.data()!);
+        });
   }
 
   Future<void> setSerialPaused({
@@ -698,8 +703,10 @@ class SerialImporterAndDeliveryService with WidgetsBindingObserver {
         'Custom EPUB serialization is a Biblio Premium feature.',
       );
     }
-    final userDoc =
-        await FirebaseFirestore.instance.collection('users').doc(uid).get();
+    final userDoc = await FirebaseFirestore.instance
+        .collection('users')
+        .doc(uid)
+        .get();
     final status = userDoc.data()?['subscriptionStatus'] as String? ?? 'free';
     if (status != 'premium') {
       throw StateError(
@@ -729,13 +736,13 @@ class SerialImporterAndDeliveryService with WidgetsBindingObserver {
     final resolvedTitle = (customTitle?.trim().isNotEmpty ?? false)
         ? customTitle!.trim()
         : ((epubBook.Title?.trim().isNotEmpty ?? false)
-            ? epubBook.Title!.trim()
-            : fallbackTitle);
+              ? epubBook.Title!.trim()
+              : fallbackTitle);
     final resolvedAuthor = (customAuthor?.trim().isNotEmpty ?? false)
         ? customAuthor!.trim()
         : ((epubBook.Author?.trim().isNotEmpty ?? false)
-            ? epubBook.Author!.trim()
-            : 'Custom Import');
+              ? epubBook.Author!.trim()
+              : 'Custom Import');
 
     final rawChapters = epubBook.Chapters ?? const <EpubChapter>[];
     final List serializedIssues = [];
@@ -786,8 +793,9 @@ class SerialImporterAndDeliveryService with WidgetsBindingObserver {
         .replaceAll(RegExp(r'^_|_$'), '');
     final driveUrl = await driveService.uploadCustomEpubFile(
       uid: uid,
-      serialSlug:
-          slug.isEmpty ? '${DateTime.now().millisecondsSinceEpoch}' : slug,
+      serialSlug: slug.isEmpty
+          ? '${DateTime.now().millisecondsSinceEpoch}'
+          : slug,
       epubBytes: bytes,
     );
 
@@ -863,8 +871,10 @@ class SerialImporterAndDeliveryService with WidgetsBindingObserver {
         'Custom EPUB serialization is a Biblio Premium feature.',
       );
     }
-    final userDoc =
-        await FirebaseFirestore.instance.collection('users').doc(uid).get();
+    final userDoc = await FirebaseFirestore.instance
+        .collection('users')
+        .doc(uid)
+        .get();
     cancelToken.throwIfCancelled();
 
     final status = userDoc.data()?['subscriptionStatus'] as String? ?? 'free';
@@ -895,13 +905,13 @@ class SerialImporterAndDeliveryService with WidgetsBindingObserver {
     final resolvedTitle = (customTitle?.trim().isNotEmpty ?? false)
         ? customTitle!.trim()
         : ((epubBook.Title?.trim().isNotEmpty ?? false)
-            ? epubBook.Title!.trim()
-            : fallbackTitle);
+              ? epubBook.Title!.trim()
+              : fallbackTitle);
     final resolvedAuthor = (customAuthor?.trim().isNotEmpty ?? false)
         ? customAuthor!.trim()
         : ((epubBook.Author?.trim().isNotEmpty ?? false)
-            ? epubBook.Author!.trim()
-            : 'Custom Import');
+              ? epubBook.Author!.trim()
+              : 'Custom Import');
 
     final rawChapters = epubBook.Chapters ?? const <EpubChapter>[];
     final List serializedIssues = [];
@@ -956,8 +966,9 @@ class SerialImporterAndDeliveryService with WidgetsBindingObserver {
         .replaceAll(RegExp(r'^_|_$'), '');
     final driveUrl = await driveService.uploadCustomEpubFile(
       uid: uid,
-      serialSlug:
-          slug.isEmpty ? '${DateTime.now().millisecondsSinceEpoch}' : slug,
+      serialSlug: slug.isEmpty
+          ? '${DateTime.now().millisecondsSinceEpoch}'
+          : slug,
       epubBytes: bytes,
     );
     cancelToken.throwIfCancelled();

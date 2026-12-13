@@ -92,7 +92,12 @@ void main() async {
 
   final currentUser = FirebaseAuth.instance.currentUser;
   if (currentUser != null) {
-    await serialService.syncScheduledDeliveries(currentUser.uid);
+    try {
+      await serialService.syncScheduledDeliveries(currentUser.uid);
+    } catch (e) {
+      debugPrint('[Main] Initial serial delivery sync skipped: $e');
+    }
+    serialService.startForegroundDeliveryScheduler(currentUser.uid);
     await syncUserSession(currentUser);
   }
 

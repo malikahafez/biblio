@@ -32,6 +32,12 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="biblio" />
             </intent-filter>
+            <!-- to be notified in your app when the user clicks on a notification in the system tray  -->
+            <intent-filter> 
+                <action android:name="FLUTTER_NOTIFICATION_CLICK" /> 
+                <category android:name="android.intent.category.DEFAULT" /> 
+            </intent-filter>
+
             <!-- Biblio HTTPS App Links for GoRouter -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />

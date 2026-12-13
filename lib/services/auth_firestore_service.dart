@@ -1,6 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-
 import '../models/app_models.dart';
 
 class AuthFirestoreService {
@@ -8,8 +7,8 @@ class AuthFirestoreService {
   final FirebaseFirestore _db;
 
   AuthFirestoreService({FirebaseAuth? auth, FirebaseFirestore? firestore})
-    : _auth = auth ?? FirebaseAuth.instance,
-      _db = firestore ?? FirebaseFirestore.instance;
+      : _auth = auth ?? FirebaseAuth.instance,
+        _db = firestore ?? FirebaseFirestore.instance;
 
   User? get currentFirebaseUser => _auth.currentUser;
   Stream<User?> get authStateChanges => _auth.authStateChanges();
@@ -34,7 +33,6 @@ class AuthFirestoreService {
   }) async {
     final trimmed = identifier.trim();
     String? email;
-
     if (trimmed.contains('@')) {
       email = trimmed;
     } else {
@@ -108,16 +106,21 @@ class AuthFirestoreService {
   Future<void> signOut() => _auth.signOut();
 
   Stream<AppUser?> streamUserProfile(String uid) {
-    return _usersCol.doc(uid).snapshots().map((doc) {
-      if (!doc.exists || doc.data() == null) return null;
-      return AppUser.fromSnapshot(doc);
-    });
+    if (uid.isEmpty) return Stream.value(null);
+    return _usersCol
+        .doc(uid)
+        .snapshots()
+        .map((doc) {
+          if (!doc.exists || doc.data() == null) return null;
+          return AppUser.fromSnapshot(doc);
+        })
+        .handleError((_) => null);
   }
 
   Future deleteUserAccountData(String uid) async {
     if (uid.isEmpty) return;
-
     final userRef = _usersCol.doc(uid);
+
     final subcollections = [
       'serial_progress',
       'tbr_lists',
@@ -147,9 +150,8 @@ class AuthFirestoreService {
     }
 
     // Remove user from any book clubs they joined
-    final clubsSnap = await _clubsCol
-        .where('memberIds', arrayContains: uid)
-        .get();
+    final clubsSnap =
+        await _clubsCol.where('memberIds', arrayContains: uid).get();
     if (clubsSnap.docs.isNotEmpty) {
       final membershipBatch = _db.batch();
       for (final clubDoc in clubsSnap.docs) {
@@ -170,16 +172,17 @@ class AuthFirestoreService {
   }
 
   Stream<List> streamUserMonthlyStats(String uid) {
+    if (uid.isEmpty) return Stream.value(const []);
     return _usersCol
         .doc(uid)
         .collection('monthly_stats')
         .orderBy('order')
         .snapshots()
-        .map((snap) => snap.docs.map((d) => d.data()).toList());
+        .map((snap) => snap.docs.map((d) => d.data()).toList())
+        .handleError((_) => const []);
   }
 
   // --- Books (ready for Gutendex population) ---
-
   Stream<List<BookModel>> streamBooks({bool includePrivateOwned = true}) {
     final currentUid = currentFirebaseUser?.uid ?? '';
 
@@ -187,8 +190,7 @@ class AuthFirestoreService {
         .where('isPrivate', isEqualTo: false)
         .snapshots()
         .map(
-          (snap) =>
-              snap.docs.map((doc) => BookModel.fromSnapshot(doc)).toList(),
+          (snap) => snap.docs.map((doc) => BookModel.fromSnapshot(doc)).toList(),
         )
         .handleError((_) => <BookModel>[]);
 
@@ -200,8 +202,7 @@ class AuthFirestoreService {
         .where('importedByUid', isEqualTo: currentUid)
         .snapshots()
         .map(
-          (snap) =>
-              snap.docs.map((doc) => BookModel.fromSnapshot(doc)).toList(),
+          (snap) => snap.docs.map((doc) => BookModel.fromSnapshot(doc)).toList(),
         )
         .handleError((_) => <BookModel>[]);
 
@@ -240,31 +241,47 @@ class AuthFirestoreService {
     });
   }
 
+  /// Safely fetches a single book once, returning `null` if missing or private to another user.
+  Future<BookModel?> getBookById(String bookId) async {
+    if (bookId.isEmpty) return null;
+    try {
+      final doc = await _booksCol.doc(bookId).get();
+      if (!doc.exists || doc.data() == null) return null;
+      return BookModel.fromSnapshot(doc);
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> upsertBook(BookModel book) {
     return _booksCol.doc(book.id).set(book.toMap(), SetOptions(merge: true));
   }
 
   Stream<List> streamBookIssues(String bookId) {
+    if (bookId.isEmpty) return Stream.value(const []);
     return _booksCol
         .doc(bookId)
         .collection('issues')
         .orderBy('issueNumber')
         .snapshots()
-        .map((snap) => snap.docs.map((d) => d.data()).toList());
+        .map((snap) => snap.docs.map((d) => d.data()).toList())
+        .handleError((_) => const []);
   }
 
   Stream streamUserSerialSchedule(String uid, String bookId) {
+    if (uid.isEmpty || bookId.isEmpty) return Stream.value(null);
     return _usersCol
         .doc(uid)
         .collection('serial_schedules')
         .doc(bookId)
         .snapshots()
-        .map((doc) => doc.data());
+        .map((doc) => doc.data())
+        .handleError((_) => null);
   }
 
   // --- Serial Reading Progress per User ---
-
   Stream<List<SerialProgressModel>> streamUserSerialProgress(String uid) {
+    if (uid.isEmpty) return Stream.value(const []);
     return _usersCol
         .doc(uid)
         .collection('serial_progress')
@@ -273,7 +290,8 @@ class AuthFirestoreService {
           (snap) => snap.docs
               .map((d) => SerialProgressModel.fromMap(d.id, d.data()))
               .toList(),
-        );
+        )
+        .handleError((_) => <SerialProgressModel>[]);
   }
 
   Future<void> upsertSerialProgress(String uid, SerialProgressModel entry) {
@@ -285,12 +303,13 @@ class AuthFirestoreService {
   }
 
   // --- Book Clubs ---
-
   Stream<List<BookClubModel>> streamUserClubs(String uid) {
+    if (uid.isEmpty) return Stream.value(const []);
     return _clubsCol
         .where('memberIds', arrayContains: uid)
         .snapshots()
-        .map((snap) => snap.docs.map(BookClubModel.fromSnapshot).toList());
+        .map((snap) => snap.docs.map(BookClubModel.fromSnapshot).toList())
+        .handleError((_) => <BookClubModel>[]);
   }
 
   Future<String> createBookClub(BookClubModel club) async {
@@ -298,7 +317,7 @@ class AuthFirestoreService {
     return docRef.id;
   }
 
-  //explore book clubs
+  // explore book clubs
   Stream streamPublicClubs() {
     return _clubsCol
         .where('isPrivate', isEqualTo: false)
@@ -308,11 +327,13 @@ class AuthFirestoreService {
               .map(BookClubModel.fromSnapshot)
               .where((club) => !club.isEnded)
               .toList(),
-        );
+        )
+        .handleError((_) => <BookClubModel>[]);
   }
 
-  //notifications
+  // notifications
   Stream streamUserNotifications(String uid, {int limit = 20}) {
+    if (uid.isEmpty) return Stream.value(const []);
     return _usersCol
         .doc(uid)
         .collection('notifications')
@@ -321,7 +342,8 @@ class AuthFirestoreService {
         .snapshots()
         .map(
           (snap) => snap.docs.map((d) => {'id': d.id, ...d.data()}).toList(),
-        );
+        )
+        .handleError((_) => const []);
   }
 
   Future setNotificationRead({
@@ -347,13 +369,18 @@ class AuthFirestoreService {
         .delete();
   }
 
-  //notifications settings:
+  // notifications settings:
   Stream streamPushNotificationsEnabled(String uid) {
-    return _usersCol.doc(uid).snapshots().map((doc) {
-      if (!doc.exists || doc.data() == null) return true;
-      final data = doc.data() as Map;
-      return (data['pushNotificationsEnabled'] as bool?) ?? true;
-    });
+    if (uid.isEmpty) return Stream.value(true);
+    return _usersCol
+        .doc(uid)
+        .snapshots()
+        .map((doc) {
+          if (!doc.exists || doc.data() == null) return true;
+          final data = doc.data() as Map;
+          return (data['pushNotificationsEnabled'] as bool?) ?? true;
+        })
+        .handleError((_) => true);
   }
 
   Future updatePushNotificationsEnabled(String uid, bool enabled) async {
@@ -362,8 +389,9 @@ class AuthFirestoreService {
     }, SetOptions(merge: true));
   }
 
-  //tbr list stuff
+  // tbr list stuff
   Stream streamUserTbrLists(String uid) {
+    if (uid.isEmpty) return Stream.value(const []);
     return _usersCol
         .doc(uid)
         .collection('tbr_lists')
@@ -371,10 +399,12 @@ class AuthFirestoreService {
         .snapshots()
         .map(
           (snap) => snap.docs.map((d) => {'id': d.id, ...d.data()}).toList(),
-        );
+        )
+        .handleError((_) => const []);
   }
 
   Stream streamUserTbrListDetail(String uid, String listId) {
+    if (uid.isEmpty || listId.isEmpty) return Stream.value(null);
     return _usersCol
         .doc(uid)
         .collection('tbr_lists')
@@ -383,7 +413,8 @@ class AuthFirestoreService {
         .map((doc) {
           if (!doc.exists || doc.data() == null) return null;
           return {'id': doc.id, ...doc.data()!};
-        });
+        })
+        .handleError((_) => null);
   }
 
   Future createUserTbrList({required String uid, required String name}) async {
@@ -414,15 +445,21 @@ class AuthFirestoreService {
     }, SetOptions(merge: true));
   }
 
-  //book details
-  Stream streamBookDetail(String bookId) {
-    return _booksCol.doc(bookId).snapshots().map((doc) {
-      if (!doc.exists || doc.data() == null) return null;
-      return BookModel.fromSnapshot(doc);
-    });
+  // book details (safely returns null on permission-denied for another user's private EPUB)
+  Stream<BookModel?> streamBookDetail(String bookId) {
+    if (bookId.isEmpty) return Stream.value(null);
+    return _booksCol
+        .doc(bookId)
+        .snapshots()
+        .map((doc) {
+          if (!doc.exists || doc.data() == null) return null;
+          return BookModel.fromSnapshot(doc);
+        })
+        .handleError((_) => null);
   }
 
   Stream streamBookReviews(String bookId) {
+    if (bookId.isEmpty) return Stream.value(const []);
     return _booksCol
         .doc(bookId)
         .collection('reviews')
@@ -430,7 +467,8 @@ class AuthFirestoreService {
         .snapshots()
         .map(
           (snap) => snap.docs.map((d) => {'id': d.id, ...d.data()}).toList(),
-        );
+        )
+        .handleError((_) => const []);
   }
 
   Future<String> _resolveReactorDisplayName(String uid) async {
@@ -454,7 +492,8 @@ class AuthFirestoreService {
     String? reactorUid,
     String? reactorName,
   }) async {
-    final reviewRef = _booksCol.doc(bookId).collection('reviews').doc(reviewId);
+    final reviewRef =
+        _booksCol.doc(bookId).collection('reviews').doc(reviewId);
     await reviewRef.set({
       'reactions': {reactionKey: FieldValue.increment(1)},
     }, SetOptions(merge: true));
@@ -464,9 +503,8 @@ class AuthFirestoreService {
 
     final reviewSnap = await reviewRef.get();
     final contentOwnerUid =
-        (reviewSnap.data() as Map<String, dynamic>?)?['reviewerId']
-            as String? ??
-        '';
+        (reviewSnap.data() as Map<String, dynamic>?)?['reviewerId'] as String? ??
+            '';
     if (contentOwnerUid.isEmpty || contentOwnerUid == effectiveReactorUid) {
       return;
     }
@@ -486,15 +524,21 @@ class AuthFirestoreService {
     );
   }
 
-  //club details:
+  // club details:
   Stream streamClubDetail(String clubId) {
-    return _clubsCol.doc(clubId).snapshots().map((doc) {
-      if (!doc.exists || doc.data() == null) return null;
-      return BookClubModel.fromSnapshot(doc);
-    });
+    if (clubId.isEmpty) return Stream.value(null);
+    return _clubsCol
+        .doc(clubId)
+        .snapshots()
+        .map((doc) {
+          if (!doc.exists || doc.data() == null) return null;
+          return BookClubModel.fromSnapshot(doc);
+        })
+        .handleError((_) => null);
   }
 
   Stream streamClubPosts(String clubId, {int? limit}) {
+    if (clubId.isEmpty) return Stream.value(const <DiscussionPostModel>[]);
     var query = _clubsCol
         .doc(clubId)
         .collection('posts')
@@ -502,9 +546,12 @@ class AuthFirestoreService {
     if (limit != null) {
       query = query.limit(limit);
     }
-    return query.snapshots().map(
-      (snap) => snap.docs.map(DiscussionPostModel.fromSnapshot).toList(),
-    );
+    return query
+        .snapshots()
+        .map(
+          (snap) => snap.docs.map(DiscussionPostModel.fromSnapshot).toList(),
+        )
+        .handleError((_) => <DiscussionPostModel>[]);
   }
 
   Future<void> reactToClubPost({
@@ -525,7 +572,7 @@ class AuthFirestoreService {
     final postSnap = await postRef.get();
     final contentOwnerUid =
         (postSnap.data() as Map<String, dynamic>?)?['authorId'] as String? ??
-        '';
+            '';
     if (contentOwnerUid.isEmpty || contentOwnerUid == effectiveReactorUid) {
       return;
     }
@@ -551,20 +598,23 @@ class AuthFirestoreService {
     );
   }
 
-  //book club settings
+  // book club settings
   Stream streamUsersList() {
-    return _usersCol.snapshots().map(
-      (snap) => snap.docs.map(AppUser.fromSnapshot).toList(),
-    );
+    return _usersCol
+        .snapshots()
+        .map((snap) => snap.docs.map(AppUser.fromSnapshot).toList())
+        .handleError((_) => <AppUser>[]);
   }
 
-  Stream streamIsClubMuted(String uid, String clubId) {
+  Stream<bool> streamIsClubMuted(String uid, String clubId) {
+    if (uid.isEmpty || clubId.isEmpty) return Stream.value(false);
     return _usersCol
         .doc(uid)
         .collection('muted_clubs')
         .doc(clubId)
         .snapshots()
-        .map((doc) => doc.exists && ((doc.data()?['muted'] as bool?) ?? true));
+        .map((doc) => doc.exists && ((doc.data()?['muted'] as bool?) ?? true))
+        .handleError((_) => false);
   }
 
   Future setClubMuted({
@@ -609,11 +659,9 @@ class AuthFirestoreService {
     if (updateGenre) updates['genre'] = genre;
     if (updateMaxParticipants) updates['maxParticipants'] = maxParticipants;
     if (updateDeadline) {
-      updates['deadline'] = deadline != null
-          ? Timestamp.fromDate(deadline)
-          : null;
+      updates['deadline'] =
+          deadline != null ? Timestamp.fromDate(deadline) : null;
     }
-
     await _clubsCol.doc(clubId).set(updates, SetOptions(merge: true));
   }
 
@@ -623,7 +671,7 @@ class AuthFirestoreService {
     }, SetOptions(merge: true));
   }
 
-  //posts and comments:
+  // posts and comments:
   Future<void> createClubPost({
     required String clubId,
     required String authorId,
@@ -649,6 +697,7 @@ class AuthFirestoreService {
       'commentCount': 0,
       'createdAt': Timestamp.fromDate(DateTime.now()),
     });
+
     final clubSnap = await _clubsCol.doc(clubId).get();
     final clubData = clubSnap.data() as Map<String, dynamic>? ?? const {};
     final clubName = (clubData['name'] as String?) ?? 'Book Club';
@@ -656,8 +705,10 @@ class AuthFirestoreService {
 
     for (final memberId in memberIds) {
       if (memberId == authorId) continue;
-      final muted =
-          (await streamIsClubMuted(memberId, clubId).first) as bool? ?? false;
+      final muted = await streamIsClubMuted(
+        memberId,
+        clubId,
+      ).first.catchError((_) => false);
       if (muted) continue;
       await createUserNotification(
         recipientUid: memberId,
@@ -672,6 +723,7 @@ class AuthFirestoreService {
   }
 
   Stream streamPostComments(String clubId, String postId) {
+    if (clubId.isEmpty || postId.isEmpty) return Stream.value(const []);
     return _clubsCol
         .doc(clubId)
         .collection('posts')
@@ -681,7 +733,8 @@ class AuthFirestoreService {
         .snapshots()
         .map(
           (snap) => snap.docs.map((d) => {'id': d.id, ...d.data()}).toList(),
-        );
+        )
+        .handleError((_) => const []);
   }
 
   Future<void> addPostComment({
@@ -719,7 +772,7 @@ class AuthFirestoreService {
     final postSnap = await postRef.get();
     final postAuthorId =
         (postSnap.data() as Map<String, dynamic>?)?['authorId'] as String? ??
-        '';
+            '';
 
     String? resolvedReplyUid = replyToAuthorId;
     if ((resolvedReplyUid == null || resolvedReplyUid.isEmpty) &&
@@ -784,7 +837,7 @@ class AuthFirestoreService {
     final commentSnap = await commentRef.get();
     final contentOwnerUid =
         (commentSnap.data() as Map<String, dynamic>?)?['authorId'] as String? ??
-        '';
+            '';
     if (contentOwnerUid.isEmpty || contentOwnerUid == effectiveReactorUid) {
       return;
     }
@@ -810,7 +863,7 @@ class AuthFirestoreService {
     );
   }
 
-  //freemium stuff:
+  // freemium stuff:
   Future<bool> isUserPremium(String uid) async {
     if (uid.isEmpty) return false;
     final doc = await _usersCol.doc(uid).get();
@@ -821,35 +874,31 @@ class AuthFirestoreService {
   Future<bool> canSubscribeToMoreSerials(String uid) async {
     if (uid.isEmpty) return false;
     if (await isUserPremium(uid)) return true;
-
     final snap = await _usersCol.doc(uid).collection('serial_progress').get();
     final activeCount = snap.docs.where((doc) {
       final data = doc.data();
       final status = (data['status'] as String?) ?? 'subscribed';
       return status != 'completed';
     }).length;
-
     return activeCount < FreemiumLimits.maxFreeActiveSerials;
   }
 
-  //join book club
+  // join book club
   Future joinBookClub({required String uid, required String clubId}) async {
     await _clubsCol.doc(clubId).set({
       'memberIds': FieldValue.arrayUnion([uid]),
     }, SetOptions(merge: true));
   }
 
-  //book club functions:
+  // book club functions:
   Future<bool> canJoinOrCreateClub(String uid) async {
     if (uid.isEmpty) return false;
     if (await isUserPremium(uid)) return true;
-
     final snap = await _clubsCol.where('memberIds', arrayContains: uid).get();
     final activeClubsCount = snap.docs.where((doc) {
       final data = doc.data();
       return (data['isEnded'] as bool?) != true;
     }).length;
-
     return activeClubsCount < FreemiumLimits.maxFreeActiveClubs;
   }
 
@@ -863,7 +912,6 @@ class AuthFirestoreService {
   Future deleteBookClub(String clubId) async {
     final clubRef = _clubsCol.doc(clubId);
     final postsSnap = await clubRef.collection('posts').get();
-
     final batch = _db.batch();
     for (final postDoc in postsSnap.docs) {
       final commentsSnap = await postDoc.reference.collection('comments').get();
@@ -876,8 +924,9 @@ class AuthFirestoreService {
     await batch.commit();
   }
 
-  //reading mode:
+  // reading mode:
   Stream streamBookIssueContent(String bookId, int issueNumber) {
+    if (bookId.isEmpty) return Stream.value(null);
     return _booksCol
         .doc(bookId)
         .collection('issues')
@@ -886,10 +935,12 @@ class AuthFirestoreService {
         .map((doc) {
           if (!doc.exists || doc.data() == null) return null;
           return SerialIssueModel.fromSnapshot(doc);
-        });
+        })
+        .handleError((_) => null);
   }
 
   Stream streamSingleSerialProgress(String uid, String bookId) {
+    if (uid.isEmpty || bookId.isEmpty) return Stream.value(null);
     return _usersCol
         .doc(uid)
         .collection('serial_progress')
@@ -898,7 +949,8 @@ class AuthFirestoreService {
         .map((doc) {
           if (!doc.exists || doc.data() == null) return null;
           return SerialProgressModel.fromSnapshot(doc);
-        });
+        })
+        .handleError((_) => null);
   }
 
   Future updateIssueReadingProgress({
@@ -910,7 +962,6 @@ class AuthFirestoreService {
     final safeTotal = totalIssues > 0 ? totalIssues : 1;
     final ratio = (currentIssue / safeTotal).clamp(0.0, 1.0);
     final isDone = currentIssue >= safeTotal;
-
     await _usersCol.doc(uid).collection('serial_progress').doc(bookId).set({
       'currentIssue': currentIssue,
       'totalIssues': safeTotal,
@@ -921,12 +972,14 @@ class AuthFirestoreService {
   }
 
   Stream streamReaderPreferences(String uid) {
+    if (uid.isEmpty) return Stream.value(const {});
     return _usersCol
         .doc(uid)
         .collection('preferences')
         .doc('reader')
         .snapshots()
-        .map((doc) => doc.data() ?? const {});
+        .map((doc) => doc.data() ?? const {})
+        .handleError((_) => const {});
   }
 
   Future saveReaderPreferences({
@@ -952,6 +1005,7 @@ class AuthFirestoreService {
     required String bookId,
     required int issueNumber,
   }) {
+    if (uid.isEmpty || bookId.isEmpty) return Stream.value(const []);
     return _usersCol
         .doc(uid)
         .collection('serial_progress')
@@ -962,7 +1016,8 @@ class AuthFirestoreService {
         .snapshots()
         .map(
           (snap) => snap.docs.map((d) => {'id': d.id, ...d.data()}).toList(),
-        );
+        )
+        .handleError((_) => const []);
   }
 
   Future addIssueNote({
@@ -977,20 +1032,22 @@ class AuthFirestoreService {
         .doc(bookId)
         .collection('notes')
         .add({
-          'issueNumber': issueNumber,
-          'text': text.trim(),
-          'createdAt': Timestamp.fromDate(DateTime.now()),
-        });
+      'issueNumber': issueNumber,
+      'text': text.trim(),
+      'createdAt': Timestamp.fromDate(DateTime.now()),
+    });
   }
 
-  //serial details:
+  // serial details:
   Stream streamBookIssuesDetails(String bookId) {
+    if (bookId.isEmpty) return Stream.value(const <SerialIssueModel>[]);
     return _booksCol
         .doc(bookId)
         .collection('issues')
         .orderBy('issueNumber', descending: false)
         .snapshots()
-        .map((snap) => snap.docs.map(SerialIssueModel.fromSnapshot).toList());
+        .map((snap) => snap.docs.map(SerialIssueModel.fromSnapshot).toList())
+        .handleError((_) => <SerialIssueModel>[]);
   }
 
   Future updateSerialPauseState({
@@ -1023,7 +1080,6 @@ class AuthFirestoreService {
   }) async {
     final tbrCol = _usersCol.doc(uid).collection('tbr_lists');
     final existingSnap = await tbrCol.limit(1).get();
-
     final String targetListId;
     if (existingSnap.docs.isNotEmpty) {
       targetListId = existingSnap.docs.first.id;
@@ -1035,11 +1091,9 @@ class AuthFirestoreService {
       });
       targetListId = created.id;
     }
-
     await tbrCol.doc(targetListId).set({
       'bookIds': FieldValue.arrayUnion([bookId]),
     }, SetOptions(merge: true));
-
     await updateSerialPauseState(uid: uid, bookId: bookId, paused: true);
   }
 
@@ -1050,7 +1104,7 @@ class AuthFirestoreService {
     await _usersCol.doc(uid).collection('serial_progress').doc(bookId).delete();
   }
 
-  //create book review
+  // create book review
   Future createBookReview({
     required String bookId,
     required String reviewerId,
@@ -1073,11 +1127,9 @@ class AuthFirestoreService {
       'reactions': {'like': 0, 'heart': 0, 'wow': 0, 'smile': 0},
       'createdAt': Timestamp.fromDate(DateTime.now()),
     });
-
     batch.set(bookRef, {
       'ratingCount': FieldValue.increment(1),
     }, SetOptions(merge: true));
-
     await batch.commit();
   }
 
@@ -1085,6 +1137,7 @@ class AuthFirestoreService {
     required String ownerUid,
     required String listId,
   }) {
+    if (ownerUid.isEmpty || listId.isEmpty) return Stream.value(null);
     return _usersCol
         .doc(ownerUid)
         .collection('tbr_lists')
@@ -1094,10 +1147,11 @@ class AuthFirestoreService {
           if (!doc.exists || doc.data() == null) return null;
           final data = doc.data() as Map;
           return {'id': doc.id, ...data};
-        });
+        })
+        .handleError((_) => null);
   }
 
-  //highlights and notes:
+  // highlights and notes:
   /// Streams all saved highlights (and attached notes) for a specific book issue.
   Stream<List> streamIssueHighlights({
     required String uid,
@@ -1125,7 +1179,8 @@ class AuthFirestoreService {
             ),
           );
           return list;
-        });
+        })
+        .handleError((_) => const []);
   }
 
   /// Creates or updates a highlight on a selected text range, with an optional note.
@@ -1182,7 +1237,7 @@ class AuthFirestoreService {
         .delete();
   }
 
-  //search book clubs by id or invite link
+  // search book clubs by id or invite link
   Stream streamClubByIdOrInviteCode({String? clubId, String? inviteCode}) {
     final trimmedId = (clubId ?? '').trim();
     final trimmedCode = (inviteCode ?? '').trim().toUpperCase();
@@ -1202,7 +1257,7 @@ class AuthFirestoreService {
           }
         }
         return null;
-      });
+      }).handleError((_) => null);
     }
 
     if (trimmedCode.isNotEmpty) {
@@ -1213,13 +1268,14 @@ class AuthFirestoreService {
           .map((snap) {
             if (snap.docs.isEmpty) return null;
             return BookClubModel.fromSnapshot(snap.docs.first);
-          });
+          })
+          .handleError((_) => null);
     }
 
     return Stream.value(null);
   }
 
-  //profile image and book club image uploads
+  // profile image and book club image uploads
   Future updateUserProfileImage({
     required String uid,
     required String profileImageUrl,
@@ -1243,8 +1299,7 @@ class AuthFirestoreService {
   /// Creates an in-app + FCM-trigger notification document for [recipientUid].
   Future<void> createUserNotification({
     required String recipientUid,
-    required String
-    type, // 'club_post' | 'club_comment' | 'reaction' | 'serial_unlock'
+    required String type, // 'club_post' | 'club_comment' | 'reaction' | 'serial_unlock'
     required String title,
     required String body,
     String? route,

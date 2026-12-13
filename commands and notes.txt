@@ -10,6 +10,8 @@ flutter pub add image_picker
 flutter pub add firebase_storage
 flutter pub add file_picker
 flutter pub add epubx
+flutter pub add firebase_messaging
+flutter pub add flutter_local_notifications
 
 flutter run
 

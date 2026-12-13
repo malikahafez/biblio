@@ -433,14 +433,57 @@ class AuthFirestoreService {
         );
   }
 
-  Future reactToBookReview({
+  Future<String> _resolveReactorDisplayName(String uid) async {
+    if (uid.isEmpty) return 'Someone';
+    try {
+      final userSnap = await _usersCol.doc(uid).get();
+      final data = userSnap.data() as Map<String, dynamic>? ?? const {};
+      final username = (data['username'] as String?)?.trim() ?? '';
+      if (username.isNotEmpty) return username;
+      final fullName = (data['fullName'] as String?)?.trim() ?? '';
+      if (fullName.isNotEmpty) return fullName;
+    } catch (_) {}
+    final authName = currentFirebaseUser?.displayName?.trim() ?? '';
+    return authName.isNotEmpty ? authName : 'Someone';
+  }
+
+  Future<void> reactToBookReview({
     required String bookId,
     required String reviewId,
     required String reactionKey,
+    String? reactorUid,
+    String? reactorName,
   }) async {
-    await _booksCol.doc(bookId).collection('reviews').doc(reviewId).set({
+    final reviewRef = _booksCol.doc(bookId).collection('reviews').doc(reviewId);
+    await reviewRef.set({
       'reactions': {reactionKey: FieldValue.increment(1)},
     }, SetOptions(merge: true));
+
+    final effectiveReactorUid = reactorUid ?? currentFirebaseUser?.uid ?? '';
+    if (effectiveReactorUid.isEmpty) return;
+
+    final reviewSnap = await reviewRef.get();
+    final contentOwnerUid =
+        (reviewSnap.data() as Map<String, dynamic>?)?['reviewerId']
+            as String? ??
+        '';
+    if (contentOwnerUid.isEmpty || contentOwnerUid == effectiveReactorUid) {
+      return;
+    }
+
+    final resolvedName = (reactorName?.trim().isNotEmpty ?? false)
+        ? reactorName!.trim()
+        : await _resolveReactorDisplayName(effectiveReactorUid);
+
+    await createUserNotification(
+      recipientUid: contentOwnerUid,
+      actorUid: effectiveReactorUid,
+      type: 'reaction',
+      title: 'New Reaction',
+      body: '$resolvedName reacted ($reactionKey) to your review.',
+      route: '/book/$bookId',
+      bookId: bookId,
+    );
   }
 
   //club details:
@@ -464,14 +507,48 @@ class AuthFirestoreService {
     );
   }
 
-  Future reactToClubPost({
+  Future<void> reactToClubPost({
     required String clubId,
     required String postId,
     required String reactionKey,
+    String? reactorUid,
+    String? reactorName,
   }) async {
-    await _clubsCol.doc(clubId).collection('posts').doc(postId).set({
+    final postRef = _clubsCol.doc(clubId).collection('posts').doc(postId);
+    await postRef.set({
       'reactions': {reactionKey: FieldValue.increment(1)},
     }, SetOptions(merge: true));
+
+    final effectiveReactorUid = reactorUid ?? currentFirebaseUser?.uid ?? '';
+    if (effectiveReactorUid.isEmpty) return;
+
+    final postSnap = await postRef.get();
+    final contentOwnerUid =
+        (postSnap.data() as Map<String, dynamic>?)?['authorId'] as String? ??
+        '';
+    if (contentOwnerUid.isEmpty || contentOwnerUid == effectiveReactorUid) {
+      return;
+    }
+
+    final muted = await streamIsClubMuted(
+      contentOwnerUid,
+      clubId,
+    ).first.catchError((_) => false);
+    if (muted) return;
+
+    final resolvedName = (reactorName?.trim().isNotEmpty ?? false)
+        ? reactorName!.trim()
+        : await _resolveReactorDisplayName(effectiveReactorUid);
+
+    await createUserNotification(
+      recipientUid: contentOwnerUid,
+      actorUid: effectiveReactorUid,
+      type: 'reaction',
+      title: 'New Reaction',
+      body: '$resolvedName reacted ($reactionKey) to your post.',
+      route: '/clubs/$clubId/discussions',
+      clubId: clubId,
+    );
   }
 
   //book club settings
@@ -572,6 +649,26 @@ class AuthFirestoreService {
       'commentCount': 0,
       'createdAt': Timestamp.fromDate(DateTime.now()),
     });
+    final clubSnap = await _clubsCol.doc(clubId).get();
+    final clubData = clubSnap.data() as Map<String, dynamic>? ?? const {};
+    final clubName = (clubData['name'] as String?) ?? 'Book Club';
+    final memberIds = List<String>.from(clubData['memberIds'] ?? const []);
+
+    for (final memberId in memberIds) {
+      if (memberId == authorId) continue;
+      final muted =
+          (await streamIsClubMuted(memberId, clubId).first) as bool? ?? false;
+      if (muted) continue;
+      await createUserNotification(
+        recipientUid: memberId,
+        actorUid: authorId,
+        type: 'club_post',
+        title: 'New Post in $clubName',
+        body: '$authorName started a new discussion.',
+        route: '/clubs/$clubId/discussions',
+        clubId: clubId,
+      );
+    }
   }
 
   Stream streamPostComments(String clubId, String postId) {
@@ -593,6 +690,7 @@ class AuthFirestoreService {
     required String authorId,
     required String authorName,
     String? replyToAuthor,
+    String? replyToAuthorId,
     required String commentText,
     bool containsSpoiler = false,
   }) async {
@@ -616,25 +714,100 @@ class AuthFirestoreService {
     batch.set(postRef, {
       'commentCount': FieldValue.increment(1),
     }, SetOptions(merge: true));
-
     await batch.commit();
+
+    final postSnap = await postRef.get();
+    final postAuthorId =
+        (postSnap.data() as Map<String, dynamic>?)?['authorId'] as String? ??
+        '';
+
+    String? resolvedReplyUid = replyToAuthorId;
+    if ((resolvedReplyUid == null || resolvedReplyUid.isEmpty) &&
+        replyToAuthor != null &&
+        replyToAuthor.trim().isNotEmpty) {
+      final userQuery = await _usersCol
+          .where('usernameLower', isEqualTo: replyToAuthor.trim().toLowerCase())
+          .limit(1)
+          .get();
+      if (userQuery.docs.isNotEmpty) {
+        resolvedReplyUid = userQuery.docs.first.id;
+      }
+    }
+
+    final recipients = <String>{
+      if (postAuthorId.isNotEmpty) postAuthorId,
+      if (resolvedReplyUid != null && resolvedReplyUid.isNotEmpty)
+        resolvedReplyUid,
+    };
+
+    for (final targetUid in recipients) {
+      if (targetUid == authorId) continue;
+      final muted = await streamIsClubMuted(
+        targetUid,
+        clubId,
+      ).first.catchError((_) => false);
+      if (muted) continue;
+
+      await createUserNotification(
+        recipientUid: targetUid,
+        actorUid: authorId,
+        type: 'club_comment',
+        title: replyToAuthor != null ? 'New Reply' : 'New Comment',
+        body: '$authorName replied in your book club discussion.',
+        route: '/clubs/$clubId/discussions',
+        clubId: clubId,
+      );
+    }
   }
 
-  Future reactToPostComment({
+  Future<void> reactToPostComment({
     required String clubId,
     required String postId,
     required String commentId,
     required String reactionKey,
+    String? reactorUid,
+    String? reactorName,
   }) async {
-    await _clubsCol
+    final commentRef = _clubsCol
         .doc(clubId)
         .collection('posts')
         .doc(postId)
         .collection('comments')
-        .doc(commentId)
-        .set({
-          'reactions': {reactionKey: FieldValue.increment(1)},
-        }, SetOptions(merge: true));
+        .doc(commentId);
+    await commentRef.set({
+      'reactions': {reactionKey: FieldValue.increment(1)},
+    }, SetOptions(merge: true));
+
+    final effectiveReactorUid = reactorUid ?? currentFirebaseUser?.uid ?? '';
+    if (effectiveReactorUid.isEmpty) return;
+
+    final commentSnap = await commentRef.get();
+    final contentOwnerUid =
+        (commentSnap.data() as Map<String, dynamic>?)?['authorId'] as String? ??
+        '';
+    if (contentOwnerUid.isEmpty || contentOwnerUid == effectiveReactorUid) {
+      return;
+    }
+
+    final muted = await streamIsClubMuted(
+      contentOwnerUid,
+      clubId,
+    ).first.catchError((_) => false);
+    if (muted) return;
+
+    final resolvedName = (reactorName?.trim().isNotEmpty ?? false)
+        ? reactorName!.trim()
+        : await _resolveReactorDisplayName(effectiveReactorUid);
+
+    await createUserNotification(
+      recipientUid: contentOwnerUid,
+      actorUid: effectiveReactorUid,
+      type: 'reaction',
+      title: 'New Reaction',
+      body: '$resolvedName reacted ($reactionKey) to your comment.',
+      route: '/clubs/$clubId/discussions',
+      clubId: clubId,
+    );
   }
 
   //freemium stuff:

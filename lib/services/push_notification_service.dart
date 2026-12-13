@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -19,12 +20,11 @@ class PushNotificationService {
 
   static const AndroidNotificationChannel _androidChannel =
       AndroidNotificationChannel(
-    'biblio_activity_channel',
-    'Biblio Activity & Serials',
-    description:
-        'Notifications for new serial issues, book club posts, replies, and reactions.',
-    importance: Importance.high,
-  );
+        'biblio_activity_channel',
+        'Biblio Activity & Serials',
+        description: 'Notifications for new serial issues, book club posts, replies, and reactions.',
+        importance: Importance.high,
+      );
 
   StreamSubscription<String>? _registeredSub;
   StreamSubscription<RemoteMessage>? _foregroundSub;
@@ -37,14 +37,14 @@ class PushNotificationService {
     FirebaseMessaging? messaging,
     FirebaseFirestore? firestore,
     FlutterLocalNotificationsPlugin? localNotifications,
-  })  : _messaging = messaging ?? FirebaseMessaging.instance,
-        _db = firestore ?? FirebaseFirestore.instance,
-        _localNotifications =
-            localNotifications ?? FlutterLocalNotificationsPlugin();
+  }) : _messaging = messaging ?? FirebaseMessaging.instance,
+       _db = firestore ?? FirebaseFirestore.instance,
+       _localNotifications =
+           localNotifications ?? FlutterLocalNotificationsPlugin();
 
   /// Initializes local notification channels, FID registration listener, and FCM handlers.
   Future<void> initialize({
-    required void Function(String route) onNavigateRoute,
+    void Function(String route)? onNavigateRoute,
   }) async {
     _onNavigateRoute = onNavigateRoute;
 
@@ -69,9 +69,10 @@ class PushNotificationService {
         },
       );
 
-      final androidPlugin =
-          _localNotifications.resolvePlatformSpecificImplementation<
-              AndroidFlutterLocalNotificationsPlugin>();
+      final androidPlugin = _localNotifications
+          .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin
+          >();
       await androidPlugin?.createNotificationChannel(_androidChannel);
     }
 
@@ -101,13 +102,15 @@ class PushNotificationService {
 
     // Foreground message listener -> displays local heads-up banner
     await _foregroundSub?.cancel();
-    _foregroundSub =
-        FirebaseMessaging.onMessage.listen(_handleForegroundMessage);
+    _foregroundSub = FirebaseMessaging.onMessage.listen(
+      _handleForegroundMessage,
+    );
 
     // Background -> foreground tap listener
     await _openedAppSub?.cancel();
-    _openedAppSub =
-        FirebaseMessaging.onMessageOpenedApp.listen(_handleMessageTap);
+    _openedAppSub = FirebaseMessaging.onMessageOpenedApp.listen(
+      _handleMessageTap,
+    );
 
     // Terminated -> opened from notification tap
     final initialMessage = await _messaging.getInitialMessage();
@@ -138,7 +141,7 @@ class PushNotificationService {
 
     final granted =
         settings.authorizationStatus == AuthorizationStatus.authorized ||
-            settings.authorizationStatus == AuthorizationStatus.provisional;
+        settings.authorizationStatus == AuthorizationStatus.provisional;
     if (!granted) return;
 
     // On Apple platforms, wait briefly if APNs token is still settling
@@ -183,8 +186,7 @@ class PushNotificationService {
     final notification = message.notification;
     final title =
         notification?.title ?? (message.data['title'] as String?) ?? 'Biblio';
-    final body =
-        notification?.body ?? (message.data['body'] as String?) ?? '';
+    final body = notification?.body ?? (message.data['body'] as String?) ?? '';
     final route = (message.data['route'] as String?) ?? '';
 
     if (body.isEmpty && notification == null) return;
@@ -211,10 +213,24 @@ class PushNotificationService {
     );
   }
 
-  void _handleMessageTap(RemoteMessage message) {
+ void _handleMessageTap(RemoteMessage message) {
     final route = (message.data['route'] as String?) ?? '';
-    if (route.isNotEmpty) {
-      _onNavigateRoute?.call(route);
+    if (route.isEmpty) return;
+    if (_onNavigateRoute != null) {
+      _onNavigateRoute!.call(route);
+    } else {
+      _pendingInitialRoute = route;
+    }
+  }
+
+  String? _pendingInitialRoute;
+
+  void setNavigationHandler(void Function(String route) onNavigateRoute) {
+    _onNavigateRoute = onNavigateRoute;
+    final pending = _pendingInitialRoute;
+    if (pending != null && pending.isNotEmpty) {
+      _pendingInitialRoute = null;
+      _onNavigateRoute?.call(pending);
     }
   }
 

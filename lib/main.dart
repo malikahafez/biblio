@@ -1,6 +1,10 @@
+import 'dart:async';
+
+import 'package:biblio/services/push_notification_service.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:provider/provider.dart';
@@ -14,6 +18,7 @@ import 'services/auth_firestore_service.dart';
 import 'services/spoiler_detection_service.dart';
 import 'theme/app_theme.dart';
 import 'services/google_drive_media_service.dart';
+import 'router/app_router.dart';
 
 // import 'screens/auth/login_screen.dart';
 // import 'screens/auth/signup_screen.dart';
@@ -39,8 +44,8 @@ import 'services/google_drive_media_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
 
   // Enable offline persistence & unlimited cache for social/metadata reads
   FirebaseFirestore.instance.settings = const Settings(
@@ -54,10 +59,48 @@ void main() async {
 
   final authService = AuthFirestoreService();
   final serialService = SerialImporterAndDeliveryService();
+  final pushService = PushNotificationService();
+
+  await pushService.initialize();
+
+  String? lastSyncedUid;
+  Future<void> syncUserSession(User? user) async {
+    if (user == null) {
+      if (lastSyncedUid != null) {
+        await pushService.removeCurrentDeviceRegistration(lastSyncedUid!);
+        lastSyncedUid = null;
+      }
+      return;
+    }
+
+    lastSyncedUid = user.uid;
+    try {
+      final profileSnap = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .get();
+      final pushEnabled =
+          (profileSnap.data()?['pushNotificationsEnabled'] as bool?) ?? true;
+      await pushService.syncUserRegistration(
+        uid: user.uid,
+        pushEnabled: pushEnabled,
+      );
+    } catch (e) {
+      debugPrint('[Main] Push registration sync skipped: $e');
+    }
+  }
+
   final currentUser = FirebaseAuth.instance.currentUser;
   if (currentUser != null) {
     await serialService.syncScheduledDeliveries(currentUser.uid);
+    await syncUserSession(currentUser);
   }
+
+  // Keep FCM Installation ID synced whenever the user signs in or signs out
+  FirebaseAuth.instance.authStateChanges().listen((user) {
+    unawaited(syncUserSession(user));
+  });
+
   // try {
   //   // await serialService.importCatalogFromGutendex(maxBooksToImport: 5);
   //   // Fire-and-forget after services are created so UI renders immediately
@@ -65,12 +108,14 @@ void main() async {
   // } catch (e) {
   //   debugPrint('[Main] Gutendex initial import skipped due to error: $e');
   // }
+
   runApp(
     MultiProvider(
       providers: [
         ChangeNotifierProvider(create: (_) => ThemeProvider()),
         Provider<AuthFirestoreService>.value(value: authService),
         Provider<SerialImporterAndDeliveryService>.value(value: serialService),
+        Provider<PushNotificationService>.value(value: pushService),
         Provider<SerialCacheService>(create: (_) => SerialCacheService()),
         Provider<SpoilerDetectionService>(
           create: (_) => SpoilerDetectionService()..initialize(),
@@ -103,15 +148,28 @@ class _MyAppState extends State<MyApp> {
     super.initState();
     final authService = context.read<AuthFirestoreService>();
     final serialService = context.read<SerialImporterAndDeliveryService>();
+    final cacheService = context.read<SerialCacheService>();
+    final pushService = context.read<PushNotificationService>();
+
     _appRouter = AppRouter(
-      authService: context.read<AuthFirestoreService>(),
-      serialService: context.read<SerialImporterAndDeliveryService>(),
-      cacheService: context.read<SerialCacheService>(),
+      authService: authService,
+      serialService: serialService,
+      cacheService: cacheService,
     );
+
     final uid = authService.currentFirebaseUser?.uid;
     if (uid != null && uid.isNotEmpty) {
-      serialService.syncScheduledDeliveries(uid);
+      unawaited(serialService.syncScheduledDeliveries(uid).catchError((_) {}));
     }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      pushService.setNavigationHandler((route) {
+        if (route.isNotEmpty) {
+          _appRouter.router.push(route);
+        }
+      });
+    });
   }
 
   @override

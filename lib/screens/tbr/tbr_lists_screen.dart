@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
-
 import '../../models/app_models.dart';
 import '../../services/auth_firestore_service.dart';
 import '../../theme/app_theme.dart';
@@ -26,9 +25,12 @@ class _TbrListsScreenState extends State<TbrListsScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('New TBR List'),
-        content: TextField(
-          controller: controller,
-          decoration: const InputDecoration(hintText: 'e.g., Summer Classics'),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: TextField(
+            controller: controller,
+            decoration: const InputDecoration(hintText: 'e.g., Summer Classics'),
+          ),
         ),
         actions: [
           TextButton(
@@ -69,76 +71,149 @@ class _TbrListsScreenState extends State<TbrListsScreen> {
 
         return Scaffold(
           body: SafeArea(
-            child: Column(
-              children: [
-                PageTopBar(
-                  showBackButton: true,
-                  trailingAction: IconButton(
-                    icon: Icon(Icons.add, size: 28, color: colorScheme.onSurface),
-                    onPressed: () => _showCreateListDialog(authService, uid),
-                  ),
-                ),
-                const SizedBox(height: 20),
-                Text(
-                  'My TBR Lists',
-                  style: TextStyle(
-                    fontSize: 26,
-                    fontWeight: FontWeight.bold,
-                    color: colorScheme.primary,
-                  ),
-                ),
-                const SizedBox(height: 20),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 28),
-                  child: lists.isEmpty
-                      ? Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 24),
-                          child: Text(
-                            'No TBR lists yet. Tap + to create one.',
-                            style: TextStyle(
-                              fontSize: 14,
-                              color: colors.textMuted,
-                            ),
-                          ),
-                        )
-                      : Container(
-                          decoration: BoxDecoration(
-                            color: colors.surfaceCard,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: ListView.separated(
-                            shrinkWrap: true,
-                            physics: const NeverScrollableScrollPhysics(),
-                            itemCount: lists.length,
-                            separatorBuilder: (_, _) => Divider(
-                              height: 1,
-                              color: colorScheme.outlineVariant,
-                            ),
-                            itemBuilder: (context, index) {
-                              final list = lists[index] as Map;
-                              final id = (list['id'] as String?) ?? '';
-                              final name =
-                                  (list['name'] as String?) ?? 'Untitled List';
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final width = constraints.maxWidth;
+                final height = constraints.maxHeight;
 
-                              return ListTile(
-                                title: Text(
-                                  name,
+                final isCompactPhone = width < 380;
+                final isTablet = width >= 600 && width < 840;
+                final isWide = width >= 840;
+                final isShortViewport = height < 520;
+
+                final horizontalPadding = isWide
+                    ? 40.0
+                    : isTablet
+                        ? 36.0
+                        : isCompactPhone
+                            ? 16.0
+                            : 28.0;
+                final titleFontSize = isShortViewport
+                    ? 21.0
+                    : isWide
+                        ? 28.0
+                        : isCompactPhone
+                            ? 22.0
+                            : 26.0;
+                final sectionGap = isShortViewport || isCompactPhone ? 14.0 : 20.0;
+
+                return CustomScrollView(
+                  slivers: [
+                    SliverToBoxAdapter(
+                      child: PageTopBar(
+                        showBackButton: true,
+                        trailingAction: IconButton(
+                          icon: Icon(
+                            Icons.add,
+                            size: 28,
+                            color: colorScheme.onSurface,
+                          ),
+                          onPressed: () => _showCreateListDialog(authService, uid),
+                        ),
+                      ),
+                    ),
+                    SliverPadding(
+                      padding: EdgeInsets.fromLTRB(
+                        horizontalPadding,
+                        sectionGap,
+                        horizontalPadding,
+                        24,
+                      ),
+                      sliver: SliverToBoxAdapter(
+                        child: Center(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 680),
+                            child: Column(
+                              children: [
+                                Text(
+                                  'My TBR Lists',
+                                  textAlign: TextAlign.center,
                                   style: TextStyle(
-                                    fontSize: 15,
-                                    color: colorScheme.onSurface,
+                                    fontSize: titleFontSize,
+                                    fontWeight: FontWeight.bold,
+                                    color: colorScheme.primary,
                                   ),
                                 ),
-                                trailing: Icon(
-                                  Icons.chevron_right,
-                                  color: colors.textMuted,
-                                ),
-                                onTap: () => widget.onSelectList(id, name),
-                              );
-                            },
+                                SizedBox(height: sectionGap),
+                                if (lists.isEmpty)
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 28,
+                                    ),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.bookmark_border_rounded,
+                                          size: isCompactPhone ? 36 : 42,
+                                          color: colors.textMuted,
+                                        ),
+                                        const SizedBox(height: 10),
+                                        Text(
+                                          'No TBR lists yet. Tap + to create one.',
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            fontSize: 14,
+                                            color: colors.textMuted,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  )
+                                else
+                                  Container(
+                                    decoration: BoxDecoration(
+                                      color: colors.surfaceCard,
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    child: ListView.separated(
+                                      shrinkWrap: true,
+                                      physics:
+                                          const NeverScrollableScrollPhysics(),
+                                      itemCount: lists.length,
+                                      separatorBuilder: (_, _) => Divider(
+                                        height: 1,
+                                        color: colorScheme.outlineVariant,
+                                      ),
+                                      itemBuilder: (context, index) {
+                                        final list = lists[index] as Map;
+                                        final id = (list['id'] as String?) ?? '';
+                                        final name =
+                                            (list['name'] as String?) ??
+                                                'Untitled List';
+
+                                        return ListTile(
+                                          contentPadding: EdgeInsets.symmetric(
+                                            horizontal:
+                                                isCompactPhone ? 16 : 20,
+                                            vertical: isShortViewport ? 2 : 4,
+                                          ),
+                                          title: Text(
+                                            name,
+                                            style: TextStyle(
+                                              fontSize: 15,
+                                              color: colorScheme.onSurface,
+                                            ),
+                                          ),
+                                          trailing: Icon(
+                                            Icons.chevron_right,
+                                            color: colors.textMuted,
+                                          ),
+                                          onTap: () =>
+                                              widget.onSelectList(id, name),
+                                        );
+                                      },
+                                    ),
+                                  ),
+                              ],
+                            ),
                           ),
                         ),
-                ),
-              ],
+                      ),
+                    ),
+                  ],
+                );
+              },
             ),
           ),
         );
@@ -189,7 +264,6 @@ class TbrListDetailScreen extends StatelessWidget {
             final bookById = {
               for (final item in allBooks) (item as BookModel).id: item,
             };
-
             final resolvedBooks = bookIds
                 .map((id) => bookById[id])
                 .where((b) => b != null)
@@ -197,57 +271,198 @@ class TbrListDetailScreen extends StatelessWidget {
 
             return Scaffold(
               body: SafeArea(
-                child: Column(
-                  children: [
-                    PageTopBar(
-                      showBackButton: true,
-                      trailingAction: IconButton(
-                        icon: Icon(
-                          Icons.send_outlined,
-                          size: 22,
-                          color: colorScheme.onSurface,
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final width = constraints.maxWidth;
+                    final height = constraints.maxHeight;
+
+                    final isCompactPhone = width < 380;
+                    final isTablet = width >= 600 && width < 840;
+                    final isWide = width >= 840;
+                    final isShortViewport = height < 520;
+
+                    final horizontalPadding = isWide
+                        ? 40.0
+                        : isTablet
+                            ? 36.0
+                            : isCompactPhone
+                                ? 16.0
+                                : 24.0;
+                    final titleFontSize = isShortViewport
+                        ? 21.0
+                        : isWide
+                            ? 28.0
+                            : isCompactPhone
+                                ? 22.0
+                                : 26.0;
+                    final headerGap =
+                        isShortViewport || isCompactPhone ? 12.0 : 18.0;
+
+                    final int rowCount = isWide
+                        ? (resolvedBooks.length / 2).ceil()
+                        : resolvedBooks.length;
+
+                    return CustomScrollView(
+                      slivers: [
+                        SliverToBoxAdapter(
+                          child: PageTopBar(
+                            showBackButton: true,
+                            trailingAction: IconButton(
+                              icon: Icon(
+                                Icons.send_outlined,
+                                size: 22,
+                                color: colorScheme.onSurface,
+                              ),
+                              onPressed: () => _shareListLink(context),
+                            ),
+                          ),
                         ),
-                        onPressed: () => _shareListLink(context),
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-                    Text(
-                      resolvedName,
-                      style: TextStyle(
-                        fontSize: 26,
-                        fontWeight: FontWeight.bold,
-                        color: colorScheme.primary,
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-                    Expanded(
-                      child: resolvedBooks.isEmpty
-                          ? Center(
-                              child: Text(
-                                'No books in this list yet.',
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  color: colors.textMuted,
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: EdgeInsets.fromLTRB(
+                              horizontalPadding,
+                              headerGap,
+                              horizontalPadding,
+                              headerGap,
+                            ),
+                            child: Center(
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxWidth: isWide ? 1080 : 680,
+                                ),
+                                child: Text(
+                                  resolvedName,
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: titleFontSize,
+                                    fontWeight: FontWeight.bold,
+                                    color: colorScheme.primary,
+                                  ),
                                 ),
                               ),
-                            )
-                          : ListView.builder(
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 24),
-                              itemCount: resolvedBooks.length,
-                              itemBuilder: (context, index) {
-                                final book = resolvedBooks[index] as BookModel;
-                                return BookItemCard(
-                                  title: book.title,
-                                  author: book.author,
-                                  coverUrl: book.coverUrl,
-                                  rating: book.rating,
-                                  onTap: () => onSelectBook(book.id),
-                                );
-                              },
                             ),
-                    ),
-                  ],
+                          ),
+                        ),
+                        if (resolvedBooks.isEmpty)
+                          SliverFillRemaining(
+                            hasScrollBody: false,
+                            child: Center(
+                              child: Padding(
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: horizontalPadding,
+                                  vertical: 24,
+                                ),
+                                child: ConstrainedBox(
+                                  constraints:
+                                      const BoxConstraints(maxWidth: 460),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.menu_book_outlined,
+                                        size: isShortViewport ? 34 : 40,
+                                        color: colors.textMuted,
+                                      ),
+                                      const SizedBox(height: 10),
+                                      Text(
+                                        'No books in this list yet.',
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(
+                                          fontSize: 14,
+                                          color: colors.textMuted,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          )
+                        else
+                          SliverPadding(
+                            padding: EdgeInsets.fromLTRB(
+                              horizontalPadding,
+                              4,
+                              horizontalPadding,
+                              24,
+                            ),
+                            sliver: SliverList(
+                              delegate: SliverChildBuilderDelegate(
+                                (context, index) {
+                                  if (!isWide) {
+                                    final book =
+                                        resolvedBooks[index] as BookModel;
+                                    return Center(
+                                      child: ConstrainedBox(
+                                        constraints: const BoxConstraints(
+                                          maxWidth: 680,
+                                        ),
+                                        child: BookItemCard(
+                                          title: book.title,
+                                          author: book.author,
+                                          coverUrl: book.coverUrl,
+                                          rating: book.rating,
+                                          onTap: () => onSelectBook(book.id),
+                                        ),
+                                      ),
+                                    );
+                                  }
+
+                                  final leftIdx = index * 2;
+                                  final rightIdx = leftIdx + 1;
+                                  final leftBook =
+                                      resolvedBooks[leftIdx] as BookModel;
+                                  final rightBook =
+                                      rightIdx < resolvedBooks.length
+                                          ? resolvedBooks[rightIdx] as BookModel
+                                          : null;
+
+                                  return Center(
+                                    child: ConstrainedBox(
+                                      constraints: const BoxConstraints(
+                                        maxWidth: 1080,
+                                      ),
+                                      child: Row(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Expanded(
+                                            child: BookItemCard(
+                                              title: leftBook.title,
+                                              author: leftBook.author,
+                                              coverUrl: leftBook.coverUrl,
+                                              rating: leftBook.rating,
+                                              onTap: () =>
+                                                  onSelectBook(leftBook.id),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 24),
+                                          Expanded(
+                                            child: rightBook != null
+                                                ? BookItemCard(
+                                                    title: rightBook.title,
+                                                    author: rightBook.author,
+                                                    coverUrl:
+                                                        rightBook.coverUrl,
+                                                    rating: rightBook.rating,
+                                                    onTap: () => onSelectBook(
+                                                      rightBook.id,
+                                                    ),
+                                                  )
+                                                : const SizedBox.shrink(),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  );
+                                },
+                                childCount: rowCount,
+                              ),
+                            ),
+                          ),
+                      ],
+                    );
+                  },
                 ),
               ),
             );

@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-
 import '../../models/app_models.dart';
 import '../../services/auth_firestore_service.dart';
 import '../../theme/app_theme.dart';
@@ -167,18 +166,16 @@ class _SerialDetailScreenState extends State<SerialDetailScreen> {
             final resolvedAuthor = (dbBook?.author.isNotEmpty ?? false)
                 ? dbBook!.author
                 : widget.author;
-            final resolvedYear =
-                (dbBook != null && dbBook.releaseYear > 0)
-                    ? dbBook.releaseYear
-                    : widget.releaseYear;
+            final resolvedYear = (dbBook != null && dbBook.releaseYear > 0)
+                ? dbBook.releaseYear
+                : widget.releaseYear;
             final resolvedCoverUrl =
                 (dbBook?.coverUrl != null && dbBook!.coverUrl!.isNotEmpty)
                     ? dbBook.coverUrl
                     : widget.coverUrl;
-            final totalIssuesCount =
-                (dbBook != null && dbBook.totalIssues > 0)
-                    ? dbBook.totalIssues
-                    : (widget.issues.isNotEmpty ? widget.issues.length : 1);
+            final totalIssuesCount = (dbBook != null && dbBook.totalIssues > 0)
+                ? dbBook.totalIssues
+                : (widget.issues.isNotEmpty ? widget.issues.length : 1);
 
             return StreamBuilder(
               stream: uid.isNotEmpty
@@ -193,12 +190,10 @@ class _SerialDetailScreenState extends State<SerialDetailScreen> {
                         : 1);
                 final resolvedProgress =
                     dbProg?.progress ?? widget.overallProgress;
-
                 final pausedInDb = dbProg != null
                     ? (dbProg.isPaused || dbProg.status == 'paused')
                     : (widget.isPaused || widget.initialPaused);
                 final effectivePaused = _overridePaused ?? pausedInDb;
-
                 final hourInDb = dbProg?.preferredDeliveryHour ??
                     widget.initialReleaseTime.hour;
                 final effectiveHour = _overrideHour ?? hourInDb;
@@ -208,17 +203,16 @@ class _SerialDetailScreenState extends State<SerialDetailScreen> {
                   stream: authService.streamBookIssuesDetails(widget.bookId),
                   builder: (context, issuesSnap) {
                     final dbIssues = (issuesSnap.data as List?) ?? const [];
-
                     final List resolvedIssues;
+
                     if (dbIssues.isNotEmpty) {
                       resolvedIssues = dbIssues.map((item) {
                         final issue = item as SerialIssueModel;
                         final isDone = issue.issueNumber < currentIssueNum ||
                             resolvedProgress >= 1.0;
                         final isCurrent = issue.issueNumber == currentIssueNum;
-                        final itemProgress = isDone
-                            ? 1.0
-                            : (isCurrent ? resolvedProgress : 0.0);
+                        final itemProgress =
+                            isDone ? 1.0 : (isCurrent ? resolvedProgress : 0.0);
                         return SerialIssueItem(
                           issueNumber: issue.issueNumber,
                           title: issue.title,
@@ -232,14 +226,16 @@ class _SerialDetailScreenState extends State<SerialDetailScreen> {
                     } else {
                       resolvedIssues = List.generate(totalIssuesCount, (idx) {
                         final num = idx + 1;
-                        final isDone = num < currentIssueNum ||
-                            resolvedProgress >= 1.0;
+                        final isDone =
+                            num < currentIssueNum || resolvedProgress >= 1.0;
                         return SerialIssueItem(
                           issueNumber: num,
                           title: 'Issue $num',
                           progress: isDone
                               ? 1.0
-                              : (num == currentIssueNum ? resolvedProgress : 0.0),
+                              : (num == currentIssueNum
+                                  ? resolvedProgress
+                                  : 0.0),
                           isCompleted: isDone,
                           isAvailable: num <= unlockedCount,
                         );
@@ -252,93 +248,389 @@ class _SerialDetailScreenState extends State<SerialDetailScreen> {
 
                     return Scaffold(
                       body: SafeArea(
-                        child: Column(
-                          children: [
-                            const PageTopBar(showBackButton: true),
-                            Expanded(
-                              child: SingleChildScrollView(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 22,
-                                  vertical: 18,
+                        child: LayoutBuilder(
+                          builder: (context, constraints) {
+                            final width = constraints.maxWidth;
+                            final height = constraints.maxHeight;
+
+                            final isCompactPhone = width < 380;
+                            final isTablet = width >= 600 && width < 800;
+                            final isWide = width >= 800;
+                            final isShortViewport = height < 520;
+
+                            final horizontalPadding = isWide
+                                ? 36.0
+                                : isTablet
+                                    ? 32.0
+                                    : isCompactPhone
+                                        ? 16.0
+                                        : 22.0;
+                            final verticalPadding =
+                                isShortViewport || isCompactPhone ? 12.0 : 18.0;
+
+                            final coverWidth = isCompactPhone
+                                ? 104.0
+                                : isShortViewport
+                                    ? 114.0
+                                    : isWide
+                                        ? 156.0
+                                        : 130.0;
+                            final coverHeight =
+                                (coverWidth * 1.35).roundToDouble();
+                            final ringSize = isCompactPhone || isShortViewport
+                                ? 88.0
+                                : 112.0;
+                            final ringStroke = isCompactPhone || isShortViewport
+                                ? 8.0
+                                : 10.0;
+                            final titleFontSize = isCompactPhone
+                                ? 19.0
+                                : isShortViewport
+                                    ? 20.0
+                                    : isWide
+                                        ? 24.0
+                                        : 22.0;
+
+                            final bookHeaderSection = Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(10),
+                                  child: Container(
+                                    width: coverWidth,
+                                    height: coverHeight,
+                                    color: colors.surfaceCard,
+                                    child: (resolvedCoverUrl != null &&
+                                            resolvedCoverUrl.isNotEmpty)
+                                        ? Image.network(
+                                            resolvedCoverUrl,
+                                            fit: BoxFit.cover,
+                                            errorBuilder: (_, _, _) => Icon(
+                                              Icons.menu_book_rounded,
+                                              size: 38,
+                                              color: colors.textMuted,
+                                            ),
+                                          )
+                                        : Icon(
+                                            Icons.menu_book_rounded,
+                                            size: 38,
+                                            color: colors.textMuted,
+                                          ),
+                                  ),
                                 ),
-                                child: Column(
-                                  children: [
-                                    Row(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        ClipRRect(
-                                          borderRadius:
-                                              BorderRadius.circular(10),
-                                          child: Container(
-                                            width: 130,
-                                            height: 175,
-                                            color: colors.surfaceCard,
-                                            child: (resolvedCoverUrl != null &&
-                                                    resolvedCoverUrl.isNotEmpty)
-                                                ? Image.network(
-                                                    resolvedCoverUrl,
-                                                    fit: BoxFit.cover,
-                                                    errorBuilder: (_, _, _) =>
-                                                        Icon(
-                                                      Icons.menu_book_rounded,
-                                                      size: 40,
-                                                      color: colors.textMuted,
-                                                    ),
-                                                  )
-                                                : Icon(
-                                                    Icons.menu_book_rounded,
-                                                    size: 40,
-                                                    color: colors.textMuted,
-                                                  ),
+                                SizedBox(width: isCompactPhone ? 14 : 18),
+                                Expanded(
+                                  child: Column(
+                                    children: [
+                                      Text(
+                                        resolvedTitle,
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(
+                                          fontSize: titleFontSize,
+                                          fontWeight: FontWeight.bold,
+                                          color: colorScheme.primary,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 6),
+                                      Text(
+                                        resolvedAuthor,
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          color: colorScheme.onSurface,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        '$resolvedYear',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: colors.textMuted,
+                                        ),
+                                      ),
+                                      SizedBox(
+                                        height: isShortViewport ? 10 : 14,
+                                      ),
+                                      ReadingProgressRing(
+                                        progress: resolvedProgress,
+                                        size: ringSize,
+                                        strokeWidth: ringStroke,
+                                        showReadCaption: true,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            );
+
+                            final settingsTabContent = Column(
+                              children: [
+                                Container(
+                                  decoration: BoxDecoration(
+                                    color: colors.surfaceCard,
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Column(
+                                    children: [
+                                      ListTile(
+                                        leading: Icon(
+                                          Icons.calendar_today_outlined,
+                                          color: colorScheme.onSurface,
+                                        ),
+                                        title: const Text(
+                                          'Schedule issue release',
+                                        ),
+                                        subtitle: Text(
+                                          releaseTime.format(context),
+                                          style: TextStyle(
+                                            color: colors.textMuted,
                                           ),
                                         ),
-                                        const SizedBox(width: 18),
-                                        Expanded(
-                                          child: Column(
+                                        trailing: Icon(
+                                          Icons.chevron_right,
+                                          color: colors.textMuted,
+                                        ),
+                                        onTap: () => _pickReleaseSchedule(
+                                          authService: authService,
+                                          uid: uid,
+                                          effectivePremium: effectivePremium,
+                                          currentReleaseTime: releaseTime,
+                                        ),
+                                      ),
+                                      Divider(
+                                        height: 1,
+                                        color: colorScheme.outlineVariant,
+                                      ),
+                                      SwitchListTile(
+                                        secondary: Icon(
+                                          Icons.pause_circle_outline,
+                                          color: colorScheme.onSurface,
+                                        ),
+                                        title: const Text('Pause serial'),
+                                        value: effectivePaused,
+                                        activeThumbColor: colorScheme.primary,
+                                        onChanged: (val) async {
+                                          setState(() => _overridePaused = val);
+                                          if (uid.isNotEmpty) {
+                                            await authService
+                                                .updateSerialPauseState(
+                                              uid: uid,
+                                              bookId: widget.bookId,
+                                              paused: val,
+                                            );
+                                          }
+                                          widget.onPauseToggled?.call(val);
+                                        },
+                                      ),
+                                      Divider(
+                                        height: 1,
+                                        color: colorScheme.outlineVariant,
+                                      ),
+                                      ListTile(
+                                        leading: Icon(
+                                          Icons.bookmark_border,
+                                          color: colorScheme.onSurface,
+                                        ),
+                                        title: const Text(
+                                          'Add to TBR & pause',
+                                        ),
+                                        onTap: () async {
+                                          setState(
+                                            () => _overridePaused = true,
+                                          );
+                                          if (uid.isNotEmpty) {
+                                            await authService
+                                                .addToTbrAndPauseSerial(
+                                              uid: uid,
+                                              bookId: widget.bookId,
+                                              bookTitle: resolvedTitle,
+                                            );
+                                          }
+                                          widget.onAddToTbrAndPause?.call();
+                                        },
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                SizedBox(height: isShortViewport ? 20 : 32),
+                                SizedBox(
+                                  height: 44,
+                                  child: ElevatedButton(
+                                    onPressed: () => _confirmDeleteSerial(
+                                      authService: authService,
+                                      uid: uid,
+                                    ),
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: Colors.red.shade700,
+                                      foregroundColor: Colors.white,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 28,
+                                      ),
+                                    ),
+                                    child: const Text(
+                                      'Delete Serial',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            );
+
+                            Widget buildTabBody() {
+                              if (_selectedTab == 0) {
+                                if (unreadIssues.isEmpty) {
+                                  return Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 28,
+                                    ),
+                                    child: Center(
+                                      child: Text(
+                                        'All available issues are read.',
+                                        style: TextStyle(
+                                          fontSize: 14,
+                                          color: colors.textMuted,
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                }
+                                return Column(
+                                  children: unreadIssues.map((raw) {
+                                    final issue = raw as SerialIssueItem;
+                                    return IssueRowCard(
+                                      issueNumber: issue.issueNumber,
+                                      title: issue.title,
+                                      progress: issue.progress,
+                                      isLocked: !issue.isAvailable &&
+                                          !effectivePremium,
+                                      onTap: () => widget
+                                          .onOpenIssue(issue.issueNumber),
+                                    );
+                                  }).toList(),
+                                );
+                              } else if (_selectedTab == 1) {
+                                return Column(
+                                  children: resolvedIssues.map((raw) {
+                                    final issue = raw as SerialIssueItem;
+                                    return IssueRowCard(
+                                      issueNumber: issue.issueNumber,
+                                      title: issue.title,
+                                      progress: issue.isCompleted
+                                          ? 1.0
+                                          : issue.progress,
+                                      isLocked: !issue.isAvailable &&
+                                          !effectivePremium,
+                                      onTap: () => widget
+                                          .onOpenIssue(issue.issueNumber),
+                                    );
+                                  }).toList(),
+                                );
+                              } else {
+                                return settingsTabContent;
+                              }
+                            }
+
+                            if (isWide) {
+                              return CustomScrollView(
+                                slivers: [
+                                  const SliverToBoxAdapter(
+                                    child: PageTopBar(showBackButton: true),
+                                  ),
+                                  SliverPadding(
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: horizontalPadding,
+                                      vertical: verticalPadding,
+                                    ),
+                                    sliver: SliverToBoxAdapter(
+                                      child: Center(
+                                        child: ConstrainedBox(
+                                          constraints: const BoxConstraints(
+                                            maxWidth: 1120,
+                                          ),
+                                          child: Row(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
                                             children: [
-                                              Text(
-                                                resolvedTitle,
-                                                textAlign: TextAlign.center,
-                                                style: TextStyle(
-                                                  fontSize: 22,
-                                                  fontWeight: FontWeight.bold,
-                                                  color: colorScheme.primary,
-                                                ),
+                                              Expanded(
+                                                flex: 4,
+                                                child: bookHeaderSection,
                                               ),
-                                              const SizedBox(height: 6),
-                                              Text(
-                                                resolvedAuthor,
-                                                textAlign: TextAlign.center,
-                                                style: TextStyle(
-                                                  fontSize: 13,
-                                                  color: colorScheme.onSurface,
+                                              const SizedBox(width: 32),
+                                              Expanded(
+                                                flex: 6,
+                                                child: Column(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment
+                                                          .stretch,
+                                                  children: [
+                                                    SegmentedTabStrip(
+                                                      tabs: const [
+                                                        'Unread',
+                                                        'All Issues',
+                                                        'Settings',
+                                                      ],
+                                                      selectedIndex:
+                                                          _selectedTab,
+                                                      onChanged: (idx) =>
+                                                          setState(
+                                                        () =>
+                                                            _selectedTab = idx,
+                                                      ),
+                                                    ),
+                                                    const SizedBox(height: 16),
+                                                    buildTabBody(),
+                                                  ],
                                                 ),
-                                              ),
-                                              const SizedBox(height: 2),
-                                              Text(
-                                                '$resolvedYear',
-                                                style: TextStyle(
-                                                  fontSize: 12,
-                                                  color: colors.textMuted,
-                                                ),
-                                              ),
-                                              const SizedBox(height: 14),
-                                              ReadingProgressRing(
-                                                progress: resolvedProgress,
-                                                size: 112,
-                                                strokeWidth: 10,
-                                                showReadCaption: true,
                                               ),
                                             ],
                                           ),
                                         ),
-                                      ],
+                                      ),
                                     ),
-                                    const SizedBox(height: 18),
-                                    Divider(color: colorScheme.outlineVariant),
-                                    const SizedBox(height: 12),
-                                    SegmentedTabStrip(
+                                  ),
+                                ],
+                              );
+                            }
+
+                            return CustomScrollView(
+                              slivers: [
+                                const SliverToBoxAdapter(
+                                  child: PageTopBar(showBackButton: true),
+                                ),
+                                SliverToBoxAdapter(
+                                  child: Padding(
+                                    padding: EdgeInsets.fromLTRB(
+                                      horizontalPadding,
+                                      verticalPadding,
+                                      horizontalPadding,
+                                      12,
+                                    ),
+                                    child: Center(
+                                      child: ConstrainedBox(
+                                        constraints: const BoxConstraints(
+                                          maxWidth: 680,
+                                        ),
+                                        child: Column(
+                                          children: [
+                                            bookHeaderSection,
+                                            const SizedBox(height: 14),
+                                            Divider(
+                                              height: 1,
+                                              color: colorScheme.outlineVariant,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                SliverPersistentHeader(
+                                  pinned: true,
+                                  delegate: _SerialTabHeaderDelegate(
+                                    backgroundColor: colorScheme.surface,
+                                    child: SegmentedTabStrip(
                                       tabs: const [
                                         'Unread',
                                         'All Issues',
@@ -348,171 +640,29 @@ class _SerialDetailScreenState extends State<SerialDetailScreen> {
                                       onChanged: (idx) =>
                                           setState(() => _selectedTab = idx),
                                     ),
-                                    const SizedBox(height: 18),
-                                    if (_selectedTab == 0)
-                                      ...unreadIssues.map((raw) {
-                                        final issue = raw as SerialIssueItem;
-                                        return IssueRowCard(
-                                          issueNumber: issue.issueNumber,
-                                          title: issue.title,
-                                          progress: issue.progress,
-                                          isLocked: !issue.isAvailable &&
-                                              !effectivePremium,
-                                          onTap: () => widget
-                                              .onOpenIssue(issue.issueNumber),
-                                        );
-                                      })
-                                    else if (_selectedTab == 1)
-                                      ...resolvedIssues.map((raw) {
-                                        final issue = raw as SerialIssueItem;
-                                        return IssueRowCard(
-                                          issueNumber: issue.issueNumber,
-                                          title: issue.title,
-                                          progress: issue.isCompleted
-                                              ? 1.0
-                                              : issue.progress,
-                                          isLocked: !issue.isAvailable &&
-                                              !effectivePremium,
-                                          onTap: () => widget
-                                              .onOpenIssue(issue.issueNumber),
-                                        );
-                                      })
-                                    else
-                                      Column(
-                                        children: [
-                                          Container(
-                                            decoration: BoxDecoration(
-                                              color: colors.surfaceCard,
-                                              borderRadius:
-                                                  BorderRadius.circular(10),
-                                            ),
-                                            child: Column(
-                                              children: [
-                                                ListTile(
-                                                  leading: Icon(
-                                                    Icons
-                                                        .calendar_today_outlined,
-                                                    color: colorScheme.onSurface,
-                                                  ),
-                                                  title: const Text(
-                                                    'Schedule issue release',
-                                                  ),
-                                                  subtitle: Text(
-                                                    releaseTime.format(context),
-                                                    style: TextStyle(
-                                                      color: colors.textMuted,
-                                                    ),
-                                                  ),
-                                                  trailing: Icon(
-                                                    Icons.chevron_right,
-                                                    color: colors.textMuted,
-                                                  ),
-                                                  onTap: () =>
-                                                      _pickReleaseSchedule(
-                                                    authService: authService,
-                                                    uid: uid,
-                                                    effectivePremium:
-                                                        effectivePremium,
-                                                    currentReleaseTime:
-                                                        releaseTime,
-                                                  ),
-                                                ),
-                                                Divider(
-                                                  height: 1,
-                                                  color:
-                                                      colorScheme.outlineVariant,
-                                                ),
-                                                SwitchListTile(
-                                                  secondary: Icon(
-                                                    Icons.pause_circle_outline,
-                                                    color: colorScheme.onSurface,
-                                                  ),
-                                                  title:
-                                                      const Text('Pause serial'),
-                                                  value: effectivePaused,
-                                                  activeThumbColor:
-                                                      colorScheme.primary,
-                                                  onChanged: (val) async {
-                                                    setState(
-                                                      () => _overridePaused = val,
-                                                    );
-                                                    if (uid.isNotEmpty) {
-                                                      await authService
-                                                          .updateSerialPauseState(
-                                                        uid: uid,
-                                                        bookId: widget.bookId,
-                                                        paused: val,
-                                                      );
-                                                    }
-                                                    widget.onPauseToggled
-                                                        ?.call(val);
-                                                  },
-                                                ),
-                                                Divider(
-                                                  height: 1,
-                                                  color:
-                                                      colorScheme.outlineVariant,
-                                                ),
-                                                ListTile(
-                                                  leading: Icon(
-                                                    Icons.bookmark_border,
-                                                    color: colorScheme.onSurface,
-                                                  ),
-                                                  title: const Text(
-                                                    'Add to TBR & pause',
-                                                  ),
-                                                  onTap: () async {
-                                                    setState(
-                                                      () => _overridePaused = true,
-                                                    );
-                                                    if (uid.isNotEmpty) {
-                                                      await authService
-                                                          .addToTbrAndPauseSerial(
-                                                        uid: uid,
-                                                        bookId: widget.bookId,
-                                                        bookTitle: resolvedTitle,
-                                                      );
-                                                    }
-                                                    widget.onAddToTbrAndPause
-                                                        ?.call();
-                                                  },
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                          const SizedBox(height: 32),
-                                          SizedBox(
-                                            height: 44,
-                                            child: ElevatedButton(
-                                              onPressed: () =>
-                                                  _confirmDeleteSerial(
-                                                authService: authService,
-                                                uid: uid,
-                                              ),
-                                              style: ElevatedButton.styleFrom(
-                                                backgroundColor:
-                                                    Colors.red.shade700,
-                                                foregroundColor: Colors.white,
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                  horizontal: 28,
-                                                ),
-                                              ),
-                                              child: const Text(
-                                                'Delete Serial',
-                                                style: TextStyle(
-                                                  fontWeight: FontWeight.w600,
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                  ],
+                                  ),
                                 ),
-                              ),
-                            ),
-                          ],
+                                SliverPadding(
+                                  padding: EdgeInsets.fromLTRB(
+                                    horizontalPadding,
+                                    16,
+                                    horizontalPadding,
+                                    24,
+                                  ),
+                                  sliver: SliverToBoxAdapter(
+                                    child: Center(
+                                      child: ConstrainedBox(
+                                        constraints: const BoxConstraints(
+                                          maxWidth: 680,
+                                        ),
+                                        child: buildTabBody(),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            );
+                          },
                         ),
                       ),
                     );
@@ -524,5 +674,40 @@ class _SerialDetailScreenState extends State<SerialDetailScreen> {
         );
       },
     );
+  }
+}
+
+class _SerialTabHeaderDelegate extends SliverPersistentHeaderDelegate {
+  final Widget child;
+  final Color backgroundColor;
+
+  _SerialTabHeaderDelegate({
+    required this.child,
+    required this.backgroundColor,
+  });
+
+  @override
+  double get minExtent => 46;
+
+  @override
+  double get maxExtent => 46;
+
+  @override
+  Widget build(
+    BuildContext context,
+    double shrinkOffset,
+    bool overlapsContent,
+  ) {
+    return Container(
+      color: backgroundColor,
+      alignment: Alignment.center,
+      child: child,
+    );
+  }
+
+  @override
+  bool shouldRebuild(covariant _SerialTabHeaderDelegate oldDelegate) {
+    return oldDelegate.child != child ||
+        oldDelegate.backgroundColor != backgroundColor;
   }
 }

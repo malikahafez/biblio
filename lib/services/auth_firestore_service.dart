@@ -1379,4 +1379,16 @@ class AuthFirestoreService {
       'createdAt': FieldValue.serverTimestamp(),
     });
   }
+
+  Future<void> saveUserFcmToken({
+    required String uid,
+    required String token,
+  }) async {
+    if (uid.isEmpty || token.isEmpty) return;
+    await _usersCol.doc(uid).set({
+      'fcmTokens': FieldValue.arrayUnion([token]),
+      'lastFcmToken': token,
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+  }
 }

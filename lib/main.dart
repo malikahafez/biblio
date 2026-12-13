@@ -67,7 +67,7 @@ void main() async {
   Future<void> syncUserSession(User? user) async {
     if (user == null) {
       if (lastSyncedUid != null) {
-        await pushService.removeCurrentDeviceRegistration(lastSyncedUid!);
+        // await pushService.removeCurrentDeviceRegistration(lastSyncedUid!);
         lastSyncedUid = null;
       }
       return;

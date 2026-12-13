@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
@@ -168,17 +169,32 @@ class PushNotificationService {
   /// Removes this device's FID from `users/{uid}` when push notifications are turned off or on sign-out.
   Future<void> removeCurrentDeviceRegistration(String uid) async {
     final cachedFid = _lastInstallationId;
-    if (uid.isNotEmpty && cachedFid != null && cachedFid.isNotEmpty) {
-      await _db.collection('users').doc(uid).set({
-        'fcmInstallationIds': FieldValue.arrayRemove([cachedFid]),
-      }, SetOptions(merge: true));
+    _lastInstallationId = null;
+
+    final currentUser = FirebaseAuth.instance.currentUser;
+    if (currentUser != null &&
+        currentUser.uid == uid &&
+        uid.isNotEmpty &&
+        cachedFid != null &&
+        cachedFid.isNotEmpty) {
+      try {
+        await _db
+            .collection('users')
+            .doc(uid)
+            .set({
+              'fcmInstallationIds': FieldValue.arrayRemove([cachedFid]),
+            }, SetOptions(merge: true))
+            .timeout(const Duration(seconds: 3));
+      } catch (_) {
+        // Safe no-op if already signed out, offline, or rules reject
+      }
     }
+
     try {
       await _messaging.unregister();
     } catch (_) {
       // Safe no-op on platforms without Play Services / APNs
     }
-    _lastInstallationId = null;
   }
 
   Future<void> _handleForegroundMessage(RemoteMessage message) async {
@@ -213,7 +229,7 @@ class PushNotificationService {
     );
   }
 
- void _handleMessageTap(RemoteMessage message) {
+  void _handleMessageTap(RemoteMessage message) {
     final route = (message.data['route'] as String?) ?? '';
     if (route.isEmpty) return;
     if (_onNavigateRoute != null) {

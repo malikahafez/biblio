@@ -1,4 +1,9 @@
+import 'dart:async';
+
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../../services/auth_firestore_service.dart';
@@ -15,6 +20,144 @@ class NotificationsScreen extends StatefulWidget {
 
 class _NotificationsScreenState extends State<NotificationsScreen> {
   int _limit = 15;
+  bool _fcmInitialized = false;
+  StreamSubscription<String>? _tokenRefreshSub;
+  StreamSubscription<RemoteMessage>? _foregroundMsgSub;
+  StreamSubscription<RemoteMessage>? _openedAppSub;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_fcmInitialized) {
+      _fcmInitialized = true;
+      _initFcm();
+    }
+  }
+
+  Future<void> _initFcm() async {
+    final authService = context.read<AuthFirestoreService>();
+    final uid = authService.currentFirebaseUser?.uid ?? '';
+    if (uid.isEmpty) return;
+
+    try {
+      final messaging = FirebaseMessaging.instance;
+      await messaging.requestPermission(alert: true, badge: true, sound: true);
+
+      // On Apple platforms, ensure the APNs token is ready before registering
+      if (defaultTargetPlatform == TargetPlatform.iOS ||
+          defaultTargetPlatform == TargetPlatform.macOS) {
+        final apnsToken = await messaging.getAPNSToken();
+        if (apnsToken == null) return;
+      }
+
+      _tokenRefreshSub = messaging.onRegistered.listen((installationId) {
+        if (installationId.isNotEmpty) {
+          authService.saveUserFcmToken(uid: uid, token: installationId);
+        }
+      });
+
+      await messaging.register();
+
+      _foregroundMsgSub = FirebaseMessaging.onMessage.listen((message) {
+        if (!mounted) return;
+        final title =
+            message.notification?.title ??
+            (message.data['title'] as String?) ??
+            'New Notification';
+        final body =
+            message.notification?.body ??
+            (message.data['body'] as String?) ??
+            '';
+        final route = _resolveRouteFromData(message.data);
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(body.isNotEmpty ? '$title: $body' : title),
+            action: route != null
+                ? SnackBarAction(
+                    label: 'Open',
+                    onPressed: () => _navigateToRoute(route),
+                  )
+                : null,
+          ),
+        );
+      });
+
+      _openedAppSub = FirebaseMessaging.onMessageOpenedApp.listen((message) {
+        final route = _resolveRouteFromData(message.data);
+        if (route != null && mounted) {
+          _navigateToRoute(route);
+        }
+      });
+
+      final initialMessage = await messaging.getInitialMessage();
+      if (initialMessage != null && mounted) {
+        final route = _resolveRouteFromData(initialMessage.data);
+        if (route != null) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _navigateToRoute(route);
+          });
+        }
+      }
+    } catch (e) {
+      debugPrint('FCM setup skipped or unavailable: $e');
+    }
+  }
+
+  @override
+  void dispose() {
+    _tokenRefreshSub?.cancel();
+    _foregroundMsgSub?.cancel();
+    _openedAppSub?.cancel();
+    super.dispose();
+  }
+
+  String? _resolveRouteFromData(Map<String, dynamic> data) {
+    final explicitRoute = (data['route'] as String?)?.trim() ?? '';
+    if (explicitRoute.isNotEmpty) {
+      return explicitRoute.startsWith('/') ? explicitRoute : '/$explicitRoute';
+    }
+    final clubId = (data['clubId'] as String?)?.trim() ?? '';
+    if (clubId.isNotEmpty) {
+      return '/clubs/$clubId';
+    }
+    final bookId = (data['bookId'] as String?)?.trim() ?? '';
+    if (bookId.isNotEmpty) {
+      return '/book/$bookId';
+    }
+    return null;
+  }
+
+  void _navigateToRoute(String route) {
+    try {
+      context.push(route);
+    } catch (_) {
+      context.go(route);
+    }
+  }
+
+  void _handleNotificationTap({
+    required AuthFirestoreService authService,
+    required String uid,
+    required Map item,
+  }) {
+    final notifId = (item['id'] as String?) ?? '';
+    final isRead = (item['isRead'] as bool?) ?? false;
+
+    if (uid.isNotEmpty && notifId.isNotEmpty && !isRead) {
+      authService.setNotificationRead(
+        uid: uid,
+        notificationId: notifId,
+        isRead: true,
+      );
+    }
+
+    final data = item.map((k, v) => MapEntry(k.toString(), v));
+    final route = _resolveRouteFromData(data);
+    if (route != null) {
+      _navigateToRoute(route);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -30,94 +173,167 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
         return Scaffold(
           body: SafeArea(
-            child: Column(
-              children: [
-                const PageTopBar(showBackButton: true),
-                const SizedBox(height: 18),
-                Text(
-                  'Notifications',
-                  style: TextStyle(
-                    fontSize: 26,
-                    fontWeight: FontWeight.bold,
-                    color: colorScheme.primary,
-                  ),
-                ),
-                const SizedBox(height: 18),
-                Expanded(
-                  child: notifications.isEmpty
-                      ? Center(
-                          child: Text(
-                            'No notifications yet',
-                            style: TextStyle(color: muted),
-                          ),
-                        )
-                      : ListView.builder(
-                          padding: const EdgeInsets.symmetric(horizontal: 24),
-                          itemCount: notifications.length + 1,
-                          itemBuilder: (context, index) {
-                            if (index == notifications.length) {
-                              return Padding(
-                                padding:
-                                    const EdgeInsets.symmetric(vertical: 12),
-                                child: Center(
-                                  child: TextButton(
-                                    onPressed: () {
-                                      setState(() => _limit += 15);
-                                    },
-                                    child: Text(
-                                      'load more',
-                                      style: TextStyle(color: muted),
-                                    ),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final width = constraints.maxWidth;
+                final height = constraints.maxHeight;
+
+                final isCompactPhone = width < 380;
+                final isTablet = width >= 600 && width < 900;
+                final isDesktop = width >= 900;
+                final isShortViewport = height < 620;
+
+                final horizontalPadding = isDesktop
+                    ? 48.0
+                    : isTablet
+                    ? 36.0
+                    : isCompactPhone
+                    ? 16.0
+                    : 24.0;
+                final titleFontSize = isDesktop
+                    ? 28.0
+                    : isCompactPhone
+                    ? 22.0
+                    : 26.0;
+                final headerGap = isShortViewport ? 12.0 : 18.0;
+
+                return Column(
+                  children: [
+                    const PageTopBar(showBackButton: true),
+                    SizedBox(height: headerGap),
+                    Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: horizontalPadding,
+                      ),
+                      child: Text(
+                        'Notifications',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: titleFontSize,
+                          fontWeight: FontWeight.bold,
+                          color: colorScheme.primary,
+                        ),
+                      ),
+                    ),
+                    SizedBox(height: headerGap),
+                    Expanded(
+                      child: notifications.isEmpty
+                          ? Center(
+                              child: Padding(
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: horizontalPadding,
+                                ),
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 460,
+                                  ),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.notifications_none_rounded,
+                                        size: isCompactPhone ? 36 : 44,
+                                        color: muted,
+                                      ),
+                                      const SizedBox(height: 12),
+                                      Text(
+                                        'No notifications yet',
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(
+                                          fontSize: isCompactPhone ? 14 : 15,
+                                          color: muted,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
-                              );
-                            }
+                              ),
+                            )
+                          : ListView.builder(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: horizontalPadding,
+                              ),
+                              itemCount: notifications.length + 1,
+                              itemBuilder: (context, index) {
+                                Widget wrapItem(Widget child) {
+                                  return Center(
+                                    child: ConstrainedBox(
+                                      constraints: const BoxConstraints(
+                                        maxWidth: 720,
+                                      ),
+                                      child: child,
+                                    ),
+                                  );
+                                }
 
-                            final item = notifications[index] as Map;
-                            final notifId = (item['id'] as String?) ?? '';
-                            final title =
-                                (item['title'] as String?) ?? 'Notification';
-                            final body = (item['body'] as String?) ?? '';
-                            final isRead = (item['isRead'] as bool?) ?? false;
+                                if (index == notifications.length) {
+                                  return wrapItem(
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 12,
+                                      ),
+                                      child: Center(
+                                        child: TextButton(
+                                          onPressed: () {
+                                            setState(() => _limit += 15);
+                                          },
+                                          child: Text(
+                                            'load more',
+                                            style: TextStyle(color: muted),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                }
 
-                            return NotificationItemCard(
-                              id: notifId,
-                              title: title,
-                              body: body,
-                              isRead: isRead,
-                              onTap: () {
-                                if (uid.isNotEmpty &&
-                                    notifId.isNotEmpty &&
-                                    !isRead) {
-                                  authService.setNotificationRead(
-                                    uid: uid,
-                                    notificationId: notifId,
-                                    isRead: true,
-                                  );
-                                }
+                                final item = notifications[index] as Map;
+                                final notifId = (item['id'] as String?) ?? '';
+                                final title =
+                                    (item['title'] as String?) ??
+                                    'Notification';
+                                final body = (item['body'] as String?) ?? '';
+                                final isRead =
+                                    (item['isRead'] as bool?) ?? false;
+
+                                return wrapItem(
+                                  NotificationItemCard(
+                                    id: notifId,
+                                    title: title,
+                                    body: body,
+                                    isRead: isRead,
+                                    onTap: () => _handleNotificationTap(
+                                      authService: authService,
+                                      uid: uid,
+                                      item: item,
+                                    ),
+                                    onToggleRead: () {
+                                      if (uid.isNotEmpty &&
+                                          notifId.isNotEmpty) {
+                                        authService.setNotificationRead(
+                                          uid: uid,
+                                          notificationId: notifId,
+                                          isRead: !isRead,
+                                        );
+                                      }
+                                    },
+                                    onDelete: () {
+                                      if (uid.isNotEmpty &&
+                                          notifId.isNotEmpty) {
+                                        authService.deleteNotification(
+                                          uid: uid,
+                                          notificationId: notifId,
+                                        );
+                                      }
+                                    },
+                                  ),
+                                );
                               },
-                              onToggleRead: () {
-                                if (uid.isNotEmpty && notifId.isNotEmpty) {
-                                  authService.setNotificationRead(
-                                    uid: uid,
-                                    notificationId: notifId,
-                                    isRead: !isRead,
-                                  );
-                                }
-                              },
-                              onDelete: () {
-                                if (uid.isNotEmpty && notifId.isNotEmpty) {
-                                  authService.deleteNotification(
-                                    uid: uid,
-                                    notificationId: notifId,
-                                  );
-                                }
-                              },
-                            );
-                          },
-                        ),
-                ),
-              ],
+                            ),
+                    ),
+                  ],
+                );
+              },
             ),
           ),
         );

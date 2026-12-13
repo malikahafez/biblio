@@ -53,11 +53,11 @@ class GoRouterRefreshStream extends ChangeNotifier {
             _activeUid = uid;
             await _bindUserFid(uid);
           } else {
-            final previousUid = _activeUid;
+            // final previousUid = _activeUid;
             _activeUid = null;
-            if (previousUid != null && previousUid.isNotEmpty) {
-              await pushService.removeCurrentDeviceRegistration(previousUid);
-            }
+            // if (previousUid != null && previousUid.isNotEmpty) {
+            //   await pushService.removeCurrentDeviceRegistration(previousUid);
+            // }
           }
           notifyListeners();
         });
@@ -781,7 +781,9 @@ class AppRouter {
                     builder: (context, state) {
                       final uid = authService.currentFirebaseUser?.uid ?? '';
                       return StreamBuilder(
-                        stream: authService.streamBooks(includePrivateOwned: false),
+                        stream: authService.streamBooks(
+                          includePrivateOwned: false,
+                        ),
                         builder: (context, booksSnap) {
                           final books =
                               (booksSnap.data as List?)?.cast<BookModel>() ??
@@ -958,8 +960,13 @@ class AppRouter {
                                 monthlyStats: monthlyPoints,
                                 onLogout: () async {
                                   if (uid.isNotEmpty) {
-                                    await pushService
-                                        .removeCurrentDeviceRegistration(uid);
+                                    try {
+                                      await pushService
+                                          .removeCurrentDeviceRegistration(uid)
+                                          .timeout(const Duration(seconds: 3));
+                                    } catch (_) {
+                                      // Never block or delay logout if token cleanup fails
+                                    }
                                   }
                                   await authService.signOut();
                                   if (context.mounted) {

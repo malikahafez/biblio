@@ -50,8 +50,8 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
   bool _isSubscribing = false;
   late bool _isSubscribed = widget.isAlreadySubscribed;
   bool _showAllReviews = false;
-
   bool _streamsInitialized = false;
+
   late final AuthFirestoreService _authService;
   late final String _uid;
   late final Stream _userProfileStream;
@@ -172,77 +172,84 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
       return;
     }
     if (uid.isEmpty) return;
+
     final newListController = TextEditingController();
     await showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Add to TBR List'),
-        content: SizedBox(
-          width: double.maxFinite,
-          child: StreamBuilder(
-            stream: _authService.streamUserTbrLists(uid),
-            builder: (context, snap) {
-              final lists = (snap.data as List?) ?? const [];
-              return Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (lists.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.only(bottom: 12),
-                      child: Text('No TBR lists yet. Create one below:'),
-                    )
-                  else
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxHeight: 200),
-                      child: ListView.builder(
-                        shrinkWrap: true,
-                        itemCount: lists.length,
-                        itemBuilder: (_, idx) {
-                          final list = lists[idx] as Map;
-                          final listId = (list['id'] as String?) ?? '';
-                          final listName =
-                              (list['name'] as String?) ?? 'Untitled List';
-                          final bookIds = (list['bookIds'] as List?) ?? const [];
-                          final alreadyInList = bookIds
-                              .map((e) => e.toString())
-                              .contains(widget.bookId);
-                          return ListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: Text(listName),
-                            trailing: Icon(
-                              alreadyInList
-                                  ? Icons.check_circle
-                                  : Icons.add_circle_outline,
-                            ),
-                            onTap: () async {
-                              await _authService.addBookToTbrList(
-                                uid: uid,
-                                listId: listId,
-                                bookId: widget.bookId,
-                              );
-                              if (ctx.mounted) {
-                                Navigator.pop(ctx);
-                                ScaffoldMessenger.of(this.context).showSnackBar(
-                                  SnackBar(
-                                    content: Text('Added to "$listName"'),
-                                  ),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: SizedBox(
+            width: double.maxFinite,
+            child: StreamBuilder(
+              stream: _authService.streamUserTbrLists(uid),
+              builder: (context, snap) {
+                final lists = (snap.data as List?) ?? const [];
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (lists.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.only(bottom: 12),
+                        child: Text('No TBR lists yet. Create one below:'),
+                      )
+                    else
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxHeight: 200),
+                        child: ListView.builder(
+                          shrinkWrap: true,
+                          itemCount: lists.length,
+                          itemBuilder: (_, idx) {
+                            final list = lists[idx] as Map;
+                            final listId = (list['id'] as String?) ?? '';
+                            final listName =
+                                (list['name'] as String?) ?? 'Untitled List';
+                            final bookIds =
+                                (list['bookIds'] as List?) ?? const [];
+                            final alreadyInList = bookIds
+                                .map((e) => e.toString())
+                                .contains(widget.bookId);
+
+                            return ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              title: Text(listName),
+                              trailing: Icon(
+                                alreadyInList
+                                    ? Icons.check_circle
+                                    : Icons.add_circle_outline,
+                              ),
+                              onTap: () async {
+                                await _authService.addBookToTbrList(
+                                  uid: uid,
+                                  listId: listId,
+                                  bookId: widget.bookId,
                                 );
-                              }
-                            },
-                          );
-                        },
+                                if (ctx.mounted) {
+                                  Navigator.pop(ctx);
+                                  ScaffoldMessenger.of(this.context)
+                                      .showSnackBar(
+                                    SnackBar(
+                                      content: Text('Added to "$listName"'),
+                                    ),
+                                  );
+                                }
+                              },
+                            );
+                          },
+                        ),
+                      ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: newListController,
+                      decoration: const InputDecoration(
+                        hintText: 'Or create a new TBR list...',
                       ),
                     ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: newListController,
-                    decoration: const InputDecoration(
-                      hintText: 'Or create a new TBR list...',
-                    ),
-                  ),
-                ],
-              );
-            },
+                  ],
+                );
+              },
+            ),
           ),
         ),
         actions: [
@@ -287,63 +294,66 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
       builder: (ctx) => StatefulBuilder(
         builder: (dialogCtx, setDialogState) => AlertDialog(
           title: const Text('Write a Review'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Rating ($selectedRating / 5)',
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Rating ($selectedRating / 5)',
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 6),
-                Row(
-                  children: List.generate(5, (i) {
-                    final starValue = i + 1;
-                    final active = starValue <= selectedRating;
-                    return IconButton(
-                      visualDensity: VisualDensity.compact,
-                      onPressed: isSubmitting
+                  const SizedBox(height: 6),
+                  Wrap(
+                    children: List.generate(5, (i) {
+                      final starValue = i + 1;
+                      final active = starValue <= selectedRating;
+                      return IconButton(
+                        visualDensity: VisualDensity.compact,
+                        onPressed: isSubmitting
+                            ? null
+                            : () => setDialogState(
+                                  () => selectedRating = starValue,
+                                ),
+                        icon: Icon(
+                          active
+                              ? Icons.star_rounded
+                              : Icons.star_border_rounded,
+                          color: active
+                              ? Theme.of(dialogCtx).colorScheme.primary
+                              : null,
+                        ),
+                      );
+                    }),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: textController,
+                    maxLines: 4,
+                    enabled: !isSubmitting,
+                    decoration: const InputDecoration(
+                      hintText: 'Share your thoughts on this serial...',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Material(
+                    type: MaterialType.transparency,
+                    child: SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Contains spoilers'),
+                      value: manualSpoiler,
+                      onChanged: isSubmitting
                           ? null
-                          : () => setDialogState(
-                                () => selectedRating = starValue,
-                              ),
-                      icon: Icon(
-                        active
-                            ? Icons.star_rounded
-                            : Icons.star_border_rounded,
-                        color: active
-                            ? Theme.of(dialogCtx).colorScheme.primary
-                            : null,
-                      ),
-                    );
-                  }),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: textController,
-                  maxLines: 4,
-                  enabled: !isSubmitting,
-                  decoration: const InputDecoration(
-                    hintText: 'Share your thoughts on this serial...',
+                          : (val) => setDialogState(() => manualSpoiler = val),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 8),
-                Material(
-                  type: MaterialType.transparency,
-                  child: SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Contains spoilers'),
-                    value: manualSpoiler,
-                    onChanged: isSubmitting
-                        ? null
-                        : (val) => setDialogState(() => manualSpoiler = val),
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
           actions: [
@@ -481,6 +491,7 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                         final visibleReviews = _showAllReviews
                             ? allReviews
                             : allReviews.take(2).toList();
+
                         final reviewerName =
                             (user?.username.isNotEmpty ?? false)
                                 ? user!.username
@@ -521,319 +532,437 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                                   ),
                                 ),
                                 Expanded(
-                                  child: SingleChildScrollView(
-                                    padding: const EdgeInsets.all(22),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Row(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            ClipRRect(
-                                              borderRadius:
-                                                  BorderRadius.circular(10),
-                                              child: Container(
-                                                width: 198,
-                                                height: 264,
-                                                color: colors.surfaceCard,
-                                                child: (displayCoverUrl !=
-                                                            null &&
-                                                        displayCoverUrl
-                                                            .isNotEmpty)
-                                                    ? Image.network(
-                                                        displayCoverUrl,
-                                                        fit: BoxFit.cover,
-                                                        errorBuilder:
-                                                            (_, _, _) => Icon(
+                                  child: LayoutBuilder(
+                                    builder: (context, constraints) {
+                                      final width = constraints.maxWidth;
+                                      final isCompactPhone = width < 380;
+                                      final isTablet =
+                                          width >= 600 && width < 840;
+                                      final isWide = width >= 840;
+
+                                      final horizontalPadding = isWide
+                                          ? 40.0
+                                          : isTablet
+                                              ? 36.0
+                                              : isCompactPhone
+                                                  ? 16.0
+                                                  : 22.0;
+                                      final verticalPadding =
+                                          isCompactPhone ? 16.0 : 22.0;
+
+                                      final coverWidth = isCompactPhone
+                                          ? 122.0
+                                          : isTablet || isWide
+                                              ? 198.0
+                                              : 162.0;
+                                      final coverHeight =
+                                          (coverWidth * 4 / 3).roundToDouble();
+                                      final titleFontSize = isCompactPhone
+                                          ? 19.0
+                                          : isWide
+                                              ? 24.0
+                                              : 22.0;
+
+                                      final bookOverviewSection = Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              ClipRRect(
+                                                borderRadius:
+                                                    BorderRadius.circular(10),
+                                                child: Container(
+                                                  width: coverWidth,
+                                                  height: coverHeight,
+                                                  color: colors.surfaceCard,
+                                                  child: (displayCoverUrl !=
+                                                              null &&
+                                                          displayCoverUrl
+                                                              .isNotEmpty)
+                                                      ? Image.network(
+                                                          displayCoverUrl,
+                                                          fit: BoxFit.cover,
+                                                          errorBuilder:
+                                                              (_, _, _) => Icon(
+                                                            Icons
+                                                                .menu_book_rounded,
+                                                            size: 42,
+                                                            color: colors
+                                                                .textMuted,
+                                                          ),
+                                                        )
+                                                      : Icon(
                                                           Icons
                                                               .menu_book_rounded,
                                                           size: 42,
                                                           color:
                                                               colors.textMuted,
                                                         ),
-                                                      )
-                                                    : Icon(
-                                                        Icons.menu_book_rounded,
-                                                        size: 42,
+                                                ),
+                                              ),
+                                              SizedBox(
+                                                width: isCompactPhone ? 14 : 18,
+                                              ),
+                                              Expanded(
+                                                child: Column(
+                                                  children: [
+                                                    Text(
+                                                      displayTitle,
+                                                      textAlign:
+                                                          TextAlign.center,
+                                                      style: TextStyle(
+                                                        fontSize: titleFontSize,
+                                                        fontWeight:
+                                                            FontWeight.bold,
+                                                        color:
+                                                            colorScheme.primary,
+                                                      ),
+                                                    ),
+                                                    const SizedBox(height: 6),
+                                                    Text(
+                                                      '$displayAuthor • $displayReleaseYear',
+                                                      textAlign:
+                                                          TextAlign.center,
+                                                      style: TextStyle(
+                                                        fontSize: isCompactPhone
+                                                            ? 13
+                                                            : 14,
+                                                        fontWeight:
+                                                            FontWeight.w500,
+                                                        color: colorScheme
+                                                            .onSurface,
+                                                      ),
+                                                    ),
+                                                    const SizedBox(height: 2),
+                                                    Text(
+                                                      '$displayTotalIssues issues',
+                                                      textAlign:
+                                                          TextAlign.center,
+                                                      style: TextStyle(
+                                                        fontSize: 12,
                                                         color: colors.textMuted,
                                                       ),
-                                              ),
-                                            ),
-                                            const SizedBox(width: 18),
-                                            Expanded(
-                                              child: Column(
-                                                children: [
-                                                  Text(
-                                                    displayTitle,
-                                                    textAlign: TextAlign.center,
-                                                    style: TextStyle(
-                                                      fontSize: 22,
-                                                      fontWeight:
-                                                          FontWeight.bold,
-                                                      color:
-                                                          colorScheme.primary,
                                                     ),
-                                                  ),
-                                                  const SizedBox(height: 6),
-                                                  Text(
-                                                    '$displayAuthor • $displayReleaseYear',
-                                                    textAlign: TextAlign.center,
-                                                    style: TextStyle(
-                                                      fontSize: 14,
-                                                      fontWeight:
-                                                          FontWeight.w500,
-                                                      color:
-                                                          colorScheme.onSurface,
-                                                    ),
-                                                  ),
-                                                  const SizedBox(height: 2),
-                                                  Text(
-                                                    '$displayTotalIssues issues',
-                                                    textAlign: TextAlign.center,
-                                                    style: TextStyle(
-                                                      fontSize: 12,
-                                                      color: colors.textMuted,
-                                                    ),
-                                                  ),
-                                                  const SizedBox(height: 14),
-                                                  SizedBox(
-                                                    width: double.infinity,
-                                                    height: 42,
-                                                    child: PrimaryButton(
-                                                      onPressed: () =>
-                                                          _handleSubscribePressed(
-                                                        currentlySubscribed:
-                                                            effectiveSubscribed,
-                                                        isPremiumUser:
-                                                            isPremiumUser,
+                                                    const SizedBox(height: 14),
+                                                    SizedBox(
+                                                      width: double.infinity,
+                                                      height: 42,
+                                                      child: PrimaryButton(
+                                                        onPressed: () =>
+                                                            _handleSubscribePressed(
+                                                          currentlySubscribed:
+                                                              effectiveSubscribed,
+                                                          isPremiumUser:
+                                                              isPremiumUser,
+                                                        ),
+                                                        isLoading:
+                                                            _isSubscribing,
+                                                        text:
+                                                            effectiveSubscribed
+                                                                ? 'Subscribed'
+                                                                : 'Subscribe',
                                                       ),
-                                                      isLoading: _isSubscribing,
-                                                      text: effectiveSubscribed
-                                                          ? 'Subscribed'
-                                                          : 'Subscribe',
                                                     ),
-                                                  ),
-                                                  const SizedBox(height: 10),
-                                                  SizedBox(
-                                                    height: 36,
-                                                    child: OutlinedButton.icon(
-                                                      onPressed: () =>
-                                                          _handleAddToTbrPressed(
-                                                        _uid,
-                                                      ),
-                                                      icon: const Icon(
-                                                        Icons.bookmark_border,
-                                                        size: 18,
-                                                      ),
-                                                      label: const Text('TBR'),
-                                                      style: OutlinedButton
-                                                          .styleFrom(
-                                                        backgroundColor:
-                                                            colors.surfaceCard,
-                                                        foregroundColor:
-                                                            colors.textMuted,
-                                                        side: BorderSide.none,
-                                                        shape:
-                                                            RoundedRectangleBorder(
-                                                          borderRadius:
-                                                              BorderRadius
-                                                                  .circular(8),
+                                                    const SizedBox(height: 10),
+                                                    SizedBox(
+                                                      height: 36,
+                                                      child:
+                                                          OutlinedButton.icon(
+                                                        onPressed: () =>
+                                                            _handleAddToTbrPressed(
+                                                          _uid,
+                                                        ),
+                                                        icon: const Icon(
+                                                          Icons.bookmark_border,
+                                                          size: 18,
+                                                        ),
+                                                        label:
+                                                            const Text('TBR'),
+                                                        style: OutlinedButton
+                                                            .styleFrom(
+                                                          backgroundColor:
+                                                              colors
+                                                                  .surfaceCard,
+                                                          foregroundColor:
+                                                              colors.textMuted,
+                                                          side: BorderSide.none,
+                                                          shape:
+                                                              RoundedRectangleBorder(
+                                                            borderRadius:
+                                                                BorderRadius
+                                                                    .circular(
+                                                              8,
+                                                            ),
+                                                          ),
                                                         ),
                                                       ),
                                                     ),
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                        const SizedBox(height: 20),
-                                        Text(
-                                          displaySummary,
-                                          style: TextStyle(
-                                            fontSize: 14,
-                                            color: colors.textMuted,
-                                            height: 1.45,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 18),
-                                        Divider(
-                                          color: colorScheme.outlineVariant,
-                                        ),
-                                        const SizedBox(height: 12),
-                                        Row(
-                                          mainAxisAlignment:
-                                              MainAxisAlignment.spaceBetween,
-                                          children: [
-                                            Row(
-                                              children: [
-                                                Text(
-                                                  'reviews',
-                                                  style: TextStyle(
-                                                    fontSize: 15,
-                                                    color: colors.textMuted,
-                                                  ),
+                                                  ],
                                                 ),
-                                                if (allReviews.isNotEmpty) ...[
-                                                  const SizedBox(width: 10),
-                                                  Icon(
-                                                    Icons.star_rounded,
-                                                    size: 16,
-                                                    color: colorScheme.primary,
-                                                  ),
-                                                  const SizedBox(width: 3),
+                                              ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 20),
+                                          Text(
+                                            displaySummary,
+                                            style: TextStyle(
+                                              fontSize: 14,
+                                              color: colors.textMuted,
+                                              height: 1.45,
+                                            ),
+                                          ),
+                                        ],
+                                      );
+
+                                      final reviewsSection = Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.spaceBetween,
+                                            children: [
+                                              Row(
+                                                children: [
                                                   Text(
-                                                    '${avgRating.toStringAsFixed(1)} (${allReviews.length})',
+                                                    'reviews',
                                                     style: TextStyle(
-                                                      fontSize: 13,
-                                                      fontWeight:
-                                                          FontWeight.w600,
-                                                      color:
-                                                          colorScheme.onSurface,
+                                                      fontSize: 15,
+                                                      color: colors.textMuted,
                                                     ),
                                                   ),
+                                                  if (allReviews
+                                                      .isNotEmpty) ...[
+                                                    const SizedBox(width: 10),
+                                                    Icon(
+                                                      Icons.star_rounded,
+                                                      size: 16,
+                                                      color:
+                                                          colorScheme.primary,
+                                                    ),
+                                                    const SizedBox(width: 3),
+                                                    Text(
+                                                      '${avgRating.toStringAsFixed(1)} (${allReviews.length})',
+                                                      style: TextStyle(
+                                                        fontSize: 13,
+                                                        fontWeight:
+                                                            FontWeight.w600,
+                                                        color: colorScheme
+                                                            .onSurface,
+                                                      ),
+                                                    ),
+                                                  ],
                                                 ],
-                                              ],
-                                            ),
-                                            TextButton.icon(
-                                              onPressed: () =>
-                                                  _openWriteReviewDialog(
-                                                uid: _uid,
-                                                reviewerName: reviewerName,
                                               ),
-                                              icon: const Icon(
-                                                Icons.rate_review_outlined,
-                                                size: 16,
-                                              ),
-                                              label: const Text('Write review'),
-                                            ),
-                                          ],
-                                        ),
-                                        const SizedBox(height: 12),
-                                        if (visibleReviews.isEmpty)
-                                          Padding(
-                                            padding: const EdgeInsets.symmetric(
-                                              vertical: 12,
-                                            ),
-                                            child: Text(
-                                              'No reviews yet for this book.',
-                                              style: TextStyle(
-                                                fontSize: 13,
-                                                color: colors.textMuted,
-                                              ),
-                                            ),
-                                          )
-                                        else
-                                          ...List.generate(
-                                            visibleReviews.length,
-                                            (idx) {
-                                              final rev =
-                                                  visibleReviews[idx] as Map;
-                                              final reviewId =
-                                                  (rev['id'] as String?) ?? '';
-                                              final revUserId =
-                                                  (rev['reviewerId']
-                                                          as String?) ??
-                                                      (rev['userId']
-                                                          as String?) ??
-                                                      '';
-                                              final reviewerUser =
-                                                  userById[revUserId];
-                                              final liveReviewerName =
-                                                  (reviewerUser?.username
-                                                              .isNotEmpty ??
-                                                          false)
-                                                      ? reviewerUser!.username
-                                                      : ((rev['reviewerName']
-                                                              as String?) ??
-                                                          (rev['name']
-                                                              as String?) ??
-                                                          'Reader');
-                                              final liveReviewerAvatarUrl =
-                                                  (reviewerUser
-                                                              ?.profileImageUrl
-                                                              .isNotEmpty ??
-                                                          false)
-                                                      ? reviewerUser!
-                                                          .profileImageUrl
-                                                      : (rev['reviewerAvatarUrl']
-                                                              as String?) ??
-                                                          (rev['authorAvatarUrl']
-                                                              as String?);
-                                              final rawReactions =
-                                                  (rev['reactions'] as Map?) ??
-                                                      const {};
-                                              final reactions =
-                                                  rawReactions.map(
-                                                (k, v) => MapEntry(
-                                                  k.toString(),
-                                                  (v as num?)?.toInt() ?? 0,
+                                              TextButton.icon(
+                                                onPressed: () =>
+                                                    _openWriteReviewDialog(
+                                                  uid: _uid,
+                                                  reviewerName: reviewerName,
                                                 ),
-                                              );
-
-                                              return ReviewCard(
-                                                reviewerName: liveReviewerName,
-                                                avatarUrl:
-                                                    liveReviewerAvatarUrl,
-                                                formattedDate:
-                                                    _formatReviewDate(
-                                                  rev['createdAt'],
-                                                  rev['date'],
+                                                icon: const Icon(
+                                                  Icons.rate_review_outlined,
+                                                  size: 16,
                                                 ),
-                                                reviewText:
-                                                    (rev['reviewText']
-                                                            as String?) ??
-                                                        (rev['text']
-                                                            as String?) ??
-                                                        '',
-                                                rating: (rev['rating'] as num?)
-                                                        ?.toInt() ??
-                                                    5,
-                                                containsSpoiler:
-                                                    (rev['containsSpoiler']
-                                                            as bool?) ??
-                                                        (rev['spoiler']
-                                                            as bool?) ??
-                                                        false,
-                                                hideSpoilerByDefault:
-                                                    effectiveHideSpoilers,
-                                                reactions: reactions,
-                                                onReact: (key) {
-                                                  if (reviewId.isNotEmpty) {
-                                                    _authService
-                                                        .reactToBookReview(
-                                                      bookId: widget.bookId,
-                                                      reviewId: reviewId,
-                                                      reactionKey: key,
-                                                    );
-                                                  }
-                                                },
-                                              );
-                                            },
+                                                label:
+                                                    const Text('Write review'),
+                                              ),
+                                            ],
                                           ),
-                                        if (!_showAllReviews &&
-                                            allReviews.length > 2)
-                                          Center(
-                                            child: TextButton.icon(
-                                              onPressed: () => setState(
-                                                () => _showAllReviews = true,
+                                          const SizedBox(height: 12),
+                                          if (visibleReviews.isEmpty)
+                                            Padding(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                vertical: 12,
                                               ),
-                                              icon: Icon(
-                                                Icons.keyboard_arrow_down,
-                                                color: colors.textMuted,
-                                              ),
-                                              label: Text(
-                                                'view more',
+                                              child: Text(
+                                                'No reviews yet for this book.',
                                                 style: TextStyle(
+                                                  fontSize: 13,
                                                   color: colors.textMuted,
                                                 ),
                                               ),
+                                            )
+                                          else
+                                            ...List.generate(
+                                              visibleReviews.length,
+                                              (idx) {
+                                                final rev = visibleReviews[idx]
+                                                    as Map;
+                                                final reviewId =
+                                                    (rev['id'] as String?) ??
+                                                        '';
+                                                final revUserId =
+                                                    (rev['reviewerId']
+                                                            as String?) ??
+                                                        (rev['userId']
+                                                            as String?) ??
+                                                        '';
+                                                final reviewerUser =
+                                                    userById[revUserId];
+                                                final liveReviewerName =
+                                                    (reviewerUser?.username
+                                                                .isNotEmpty ??
+                                                            false)
+                                                        ? reviewerUser!
+                                                            .username
+                                                        : ((rev['reviewerName']
+                                                                as String?) ??
+                                                            (rev['name']
+                                                                as String?) ??
+                                                            'Reader');
+                                                final liveReviewerAvatarUrl =
+                                                    (reviewerUser
+                                                                ?.profileImageUrl
+                                                                .isNotEmpty ??
+                                                            false)
+                                                        ? reviewerUser!
+                                                            .profileImageUrl
+                                                        : (rev['reviewerAvatarUrl']
+                                                                as String?) ??
+                                                            (rev['authorAvatarUrl']
+                                                                as String?);
+
+                                                final rawReactions =
+                                                    (rev['reactions']
+                                                            as Map?) ??
+                                                        const {};
+                                                final reactions =
+                                                    rawReactions.map(
+                                                  (k, v) => MapEntry(
+                                                    k.toString(),
+                                                    (v as num?)?.toInt() ?? 0,
+                                                  ),
+                                                );
+
+                                                return ReviewCard(
+                                                  reviewerName:
+                                                      liveReviewerName,
+                                                  avatarUrl:
+                                                      liveReviewerAvatarUrl,
+                                                  formattedDate:
+                                                      _formatReviewDate(
+                                                    rev['createdAt'],
+                                                    rev['date'],
+                                                  ),
+                                                  reviewText:
+                                                      (rev['reviewText']
+                                                              as String?) ??
+                                                          (rev['text']
+                                                              as String?) ??
+                                                          '',
+                                                  rating:
+                                                      (rev['rating'] as num?)
+                                                              ?.toInt() ??
+                                                          5,
+                                                  containsSpoiler:
+                                                      (rev['containsSpoiler']
+                                                              as bool?) ??
+                                                          (rev['spoiler']
+                                                              as bool?) ??
+                                                          false,
+                                                  hideSpoilerByDefault:
+                                                      effectiveHideSpoilers,
+                                                  reactions: reactions,
+                                                  onReact: (key) {
+                                                    if (reviewId.isNotEmpty) {
+                                                      _authService
+                                                          .reactToBookReview(
+                                                        bookId: widget.bookId,
+                                                        reviewId: reviewId,
+                                                        reactionKey: key,
+                                                      );
+                                                    }
+                                                  },
+                                                );
+                                              },
                                             ),
-                                          ),
-                                      ],
-                                    ),
+                                          if (!_showAllReviews &&
+                                              allReviews.length > 2)
+                                            Center(
+                                              child: TextButton.icon(
+                                                onPressed: () => setState(
+                                                  () => _showAllReviews = true,
+                                                ),
+                                                icon: Icon(
+                                                  Icons.keyboard_arrow_down,
+                                                  color: colors.textMuted,
+                                                ),
+                                                label: Text(
+                                                  'view more',
+                                                  style: TextStyle(
+                                                    color: colors.textMuted,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                        ],
+                                      );
+
+                                      return SingleChildScrollView(
+                                        padding: EdgeInsets.symmetric(
+                                          horizontal: horizontalPadding,
+                                          vertical: verticalPadding,
+                                        ),
+                                        child: Center(
+                                          child: isWide
+                                              ? ConstrainedBox(
+                                                  constraints:
+                                                      const BoxConstraints(
+                                                    maxWidth: 1120,
+                                                  ),
+                                                  child: Row(
+                                                    crossAxisAlignment:
+                                                        CrossAxisAlignment
+                                                            .start,
+                                                    children: [
+                                                      Expanded(
+                                                        flex: 5,
+                                                        child:
+                                                            bookOverviewSection,
+                                                      ),
+                                                      const SizedBox(width: 36),
+                                                      Expanded(
+                                                        flex: 5,
+                                                        child: reviewsSection,
+                                                      ),
+                                                    ],
+                                                  ),
+                                                )
+                                              : ConstrainedBox(
+                                                  constraints:
+                                                      const BoxConstraints(
+                                                    maxWidth: 680,
+                                                  ),
+                                                  child: Column(
+                                                    crossAxisAlignment:
+                                                        CrossAxisAlignment
+                                                            .start,
+                                                    children: [
+                                                      bookOverviewSection,
+                                                      const SizedBox(
+                                                        height: 18,
+                                                      ),
+                                                      Divider(
+                                                        color: colorScheme
+                                                            .outlineVariant,
+                                                      ),
+                                                      const SizedBox(
+                                                        height: 12,
+                                                      ),
+                                                      reviewsSection,
+                                                    ],
+                                                  ),
+                                                ),
+                                        ),
+                                      );
+                                    },
                                   ),
                                 ),
                               ],

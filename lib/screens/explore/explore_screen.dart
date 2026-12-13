@@ -1,8 +1,5 @@
-import 'package:biblio/services/google_drive_media_service.dart';
-import 'package:biblio/services/serial_importer_and_delivery_service.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-
 import '../../models/app_models.dart';
 import '../../services/auth_firestore_service.dart';
 import '../../theme/app_theme.dart';
@@ -40,7 +37,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
   String _searchQuery = '';
   String? _activeCollectionTitle;
   bool _activeCollectionIsClub = false;
-  bool _isImportingEpub = false;
+  final bool _isImportingEpub = false;
 
   @override
   void initState() {
@@ -63,52 +60,51 @@ class _ExploreScreenState extends State<ExploreScreen> {
   }
 
   Future<void> _onImportCustomEpubPressed({
-  required String uid,
-  required bool isPremiumUser,
-}) async {
-  if (!isPremiumUser) {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Premium Feature'),
-        content: const Text(
-          'Uploading and serializing your own .epub files into weekly issues is exclusive to Biblio Premium members.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Close'),
+    required String uid,
+    required bool isPremiumUser,
+  }) async {
+    if (!isPremiumUser) {
+      showDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Premium Feature'),
+          content: const Text(
+            'Uploading and serializing your own .epub files into weekly issues is exclusive to Biblio Premium members.',
           ),
-          if (widget.onPromptUpgrade != null)
-            ElevatedButton(
-              onPressed: () {
-                Navigator.pop(ctx);
-                widget.onPromptUpgrade!.call();
-              },
-              child: const Text('Learn More'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Close'),
             ),
-        ],
-      ),
-    );
-    return;
-  }
-
-  final imported = await CustomEpubImportSheet.show(
-    context,
-    uid: uid,
-    isPremiumUser: isPremiumUser,
-  );
-
-  if (imported != null && mounted) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          'Serialized "${imported.title}" into ${imported.totalIssues} issues!',
+            if (widget.onPromptUpgrade != null)
+              ElevatedButton(
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  widget.onPromptUpgrade!.call();
+                },
+                child: const Text('Learn More'),
+              ),
+          ],
         ),
-      ),
+      );
+      return;
+    }
+
+    final imported = await CustomEpubImportSheet.show(
+      context,
+      uid: uid,
+      isPremiumUser: isPremiumUser,
     );
+    if (imported != null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Serialized "${imported.title}" into ${imported.totalIssues} issues!',
+          ),
+        ),
+      );
+    }
   }
-}
 
   List _buildGenreItems({
     required bool isSerialsTab,
@@ -116,7 +112,6 @@ class _ExploreScreenState extends State<ExploreScreen> {
     required List clubs,
   }) {
     final uniqueNames = <String>{};
-
     if (isSerialsTab) {
       for (final item in books) {
         final book = item as BookModel;
@@ -131,7 +126,6 @@ class _ExploreScreenState extends State<ExploreScreen> {
         if (g.isNotEmpty) uniqueNames.add(g);
       }
     }
-
     if (uniqueNames.isEmpty) {
       uniqueNames.addAll(const [
         'Classics',
@@ -142,7 +136,6 @@ class _ExploreScreenState extends State<ExploreScreen> {
         'Science Fiction',
       ]);
     }
-
     final sortedNames = uniqueNames.toList()..sort();
     return sortedNames
         .take(8)
@@ -207,8 +200,8 @@ class _ExploreScreenState extends State<ExploreScreen> {
       if (collectionTitle == 'Popular Book Clubs') {
         sortedClubs.sort(
           (a, b) => (b as BookClubModel).memberIds.length.compareTo(
-            (a as BookClubModel).memberIds.length,
-          ),
+                (a as BookClubModel).memberIds.length,
+              ),
         );
         return sortedClubs.map((item) {
           final c = item as BookClubModel;
@@ -221,8 +214,8 @@ class _ExploreScreenState extends State<ExploreScreen> {
       } else if (collectionTitle == 'New Book Clubs') {
         sortedClubs.sort(
           (a, b) => (b as BookClubModel).createdAt.compareTo(
-            (a as BookClubModel).createdAt,
-          ),
+                (a as BookClubModel).createdAt,
+              ),
         );
         return sortedClubs.map((item) {
           final c = item as BookClubModel;
@@ -234,8 +227,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
         }).toList();
       } else if (collectionTitle == 'All Book Clubs') {
         sortedClubs.sort(
-          (a, b) =>
-              (a as BookClubModel).name.compareTo((b as BookClubModel).name),
+          (a, b) => (a as BookClubModel).name.compareTo((b as BookClubModel).name),
         );
         return sortedClubs.map((item) {
           final c = item as BookClubModel;
@@ -269,6 +261,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
     required BuildContext context,
     required List items,
     required bool isClubItems,
+    required double availableWidth,
   }) {
     final colorScheme = Theme.of(context).colorScheme;
     final colors = context.appColors;
@@ -285,15 +278,30 @@ class _ExploreScreenState extends State<ExploreScreen> {
       );
     }
 
+    final int crossAxisCount;
+    if (availableWidth < 340) {
+      crossAxisCount = 2;
+    } else if (availableWidth < 600) {
+      crossAxisCount = 3;
+    } else if (availableWidth < 840) {
+      crossAxisCount = 4;
+    } else if (availableWidth < 1080) {
+      crossAxisCount = 5;
+    } else {
+      crossAxisCount = 6;
+    }
+
+    final isCompactPhone = availableWidth < 380;
+
     return GridView.builder(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
       itemCount: items.length,
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 3,
-        crossAxisSpacing: 12,
-        mainAxisSpacing: 16,
-        childAspectRatio: 0.62,
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: crossAxisCount,
+        crossAxisSpacing: isCompactPhone ? 10 : 14,
+        mainAxisSpacing: isCompactPhone ? 14 : 18,
+        childAspectRatio: isCompactPhone ? 0.58 : 0.62,
       ),
       itemBuilder: (context, index) {
         final item = items[index] as TrendingItemData;
@@ -371,7 +379,6 @@ class _ExploreScreenState extends State<ExploreScreen> {
       stream: authService.streamBooks(),
       builder: (context, booksSnap) {
         final allBooks = (booksSnap.data as List?) ?? const [];
-
         return StreamBuilder(
           stream: authService.streamPublicClubs(),
           builder: (context, clubsSnap) {
@@ -383,9 +390,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
                 final ba = a as BookModel;
                 final bb = b as BookModel;
                 final countCmp = bb.ratingCount.compareTo(ba.ratingCount);
-                return countCmp != 0
-                    ? countCmp
-                    : bb.rating.compareTo(ba.rating);
+                return countCmp != 0 ? countCmp : bb.rating.compareTo(ba.rating);
               });
             final trendingSerials = rankedBooks.take(6).map((item) {
               final b = item as BookModel;
@@ -400,8 +405,8 @@ class _ExploreScreenState extends State<ExploreScreen> {
             final rankedClubs = List.from(allClubs)
               ..sort(
                 (a, b) => (b as BookClubModel).memberIds.length.compareTo(
-                  (a as BookClubModel).memberIds.length,
-                ),
+                      (a as BookClubModel).memberIds.length,
+                    ),
               );
             final trendingClubs = rankedClubs.take(6).map((item) {
               final c = item as BookClubModel;
@@ -421,7 +426,6 @@ class _ExploreScreenState extends State<ExploreScreen> {
               final queryLower = _searchQuery.toLowerCase();
               resultsHeading = 'Results for "$_searchQuery"';
               resultsAreClubs = !isSerialsTab;
-
               if (isSerialsTab) {
                 resultsItems = allBooks
                     .where((item) {
@@ -516,174 +520,314 @@ class _ExploreScreenState extends State<ExploreScreen> {
                         }),
                       ),
                       Expanded(
-                        child: SingleChildScrollView(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 24,
-                            vertical: 20,
-                          ),
-                          child: isShowingResultsPage
-                              ? Column(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: [
-                                    Text(
-                                      resultsHeading,
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(
-                                        fontSize: 24,
-                                        fontWeight: FontWeight.bold,
-                                        color: colorScheme.primary,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 18),
-                                    DiscoverySearchBar(
-                                      controller: _searchController,
-                                      hintText: isSerialsTab
-                                          ? 'Search by title or author'
-                                          : 'Search book clubs by name',
-                                      onChanged: (value) => setState(() {
-                                        _searchQuery = value.trim();
-                                        if (_searchQuery.isNotEmpty) {
-                                          _activeCollectionTitle = null;
-                                        }
-                                      }),
-                                    ),
-                                    const SizedBox(height: 20),
-                                    _buildTrendingStyleGrid(
-                                      context: context,
-                                      items: resultsItems,
-                                      isClubItems: resultsAreClubs,
-                                    ),
-                                  ],
-                                )
-                              : Column(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: [
-                                    Text(
-                                      isSerialsTab
-                                          ? 'Discover Serials'
-                                          : 'Discover Book Clubs',
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(
-                                        fontSize: 26,
-                                        fontWeight: FontWeight.bold,
-                                        color: colorScheme.primary,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 18),
-                                    DiscoverySearchBar(
-                                      controller: _searchController,
-                                      hintText: isSerialsTab
-                                          ? 'Search by title or author'
-                                          : 'Search book clubs by name',
-                                      onChanged: (value) => setState(
-                                        () => _searchQuery = value.trim(),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 20),
-                                    TrendingStripSection(
-                                      label: 'trending',
-                                      items: isSerialsTab
-                                          ? trendingSerials.cast()
-                                          : trendingClubs.cast(),
-                                      onItemTap: (item) {
-                                        if (isSerialsTab) {
-                                          widget.onOpenBook(item.id);
-                                        } else {
-                                          widget.onOpenClubPreview(item.id);
-                                        }
-                                      },
-                                    ),
-                                    const SizedBox(height: 18),
-                                    Container(
-                                      decoration: BoxDecoration(
-                                        color: colors.surfaceCard,
-                                        borderRadius: BorderRadius.circular(10),
-                                      ),
-                                      child: Column(
-                                        children: isSerialsTab
-                                            ? [
-                                                DiscoveryActionTile(
-                                                  icon:
-                                                      Icons.star_border_rounded,
-                                                  title: 'Popular books',
-                                                  showDivider: true,
-                                                  onTap: () => openCollection(
-                                                    'Popular Books',
-                                                    false,
+                        child: LayoutBuilder(
+                          builder: (context, constraints) {
+                            final width = constraints.maxWidth;
+                            final isCompactPhone = width < 380;
+                            final isTablet = width >= 600 && width < 840;
+                            final isWide = width >= 840;
+
+                            final horizontalPadding = isWide
+                                ? 40.0
+                                : isTablet
+                                    ? 36.0
+                                    : isCompactPhone
+                                        ? 16.0
+                                        : 24.0;
+                            final verticalPadding =
+                                isCompactPhone ? 14.0 : 20.0;
+                            final titleFontSize = isWide
+                                ? 28.0
+                                : isCompactPhone
+                                    ? 22.0
+                                    : 26.0;
+                            final resultsTitleFontSize =
+                                isCompactPhone ? 20.0 : 24.0;
+                            final contentWidth =
+                                (width - (horizontalPadding * 2))
+                                    .clamp(0.0, 1120.0);
+
+                            final quickActionsCard = Container(
+                              decoration: BoxDecoration(
+                                color: colors.surfaceCard,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Column(
+                                children: isSerialsTab
+                                    ? [
+                                        DiscoveryActionTile(
+                                          icon: Icons.star_border_rounded,
+                                          title: 'Popular books',
+                                          showDivider: true,
+                                          onTap: () => openCollection(
+                                            'Popular Books',
+                                            false,
+                                          ),
+                                        ),
+                                        DiscoveryActionTile(
+                                          icon: Icons.library_books_outlined,
+                                          title: 'All books',
+                                          showDivider: true,
+                                          onTap: () => openCollection(
+                                            'All Books',
+                                            false,
+                                          ),
+                                        ),
+                                        DiscoveryActionTile(
+                                          icon: _isImportingEpub
+                                              ? Icons.hourglass_top_rounded
+                                              : Icons.add,
+                                          title: _isImportingEpub
+                                              ? 'Importing EPUB...'
+                                              : 'Add your book',
+                                          onTap: () =>
+                                              _onImportCustomEpubPressed(
+                                            uid: uid,
+                                            isPremiumUser: widget.isPremiumUser,
+                                          ),
+                                        ),
+                                      ]
+                                    : [
+                                        DiscoveryActionTile(
+                                          icon: Icons.star_border_rounded,
+                                          title: 'Popular book clubs',
+                                          showDivider: true,
+                                          onTap: () => openCollection(
+                                            'Popular Book Clubs',
+                                            true,
+                                          ),
+                                        ),
+                                        DiscoveryActionTile(
+                                          icon: Icons.add,
+                                          title: 'New book clubs',
+                                          showDivider: true,
+                                          onTap: () => openCollection(
+                                            'New Book Clubs',
+                                            true,
+                                          ),
+                                        ),
+                                        DiscoveryActionTile(
+                                          icon: Icons.groups_outlined,
+                                          title: 'All book clubs',
+                                          onTap: () => openCollection(
+                                            'All Book Clubs',
+                                            true,
+                                          ),
+                                        ),
+                                      ],
+                              ),
+                            );
+
+                            final trendingSection = TrendingStripSection(
+                              label: 'trending',
+                              items: isSerialsTab
+                                  ? trendingSerials.cast()
+                                  : trendingClubs.cast(),
+                              onItemTap: (item) {
+                                if (isSerialsTab) {
+                                  widget.onOpenBook(item.id);
+                                } else {
+                                  widget.onOpenClubPreview(item.id);
+                                }
+                              },
+                            );
+
+                            final genreSection = GenreGridSection(
+                              sectionTitle:
+                                  isSerialsTab ? 'genres' : 'categories',
+                              genres: genres.cast(),
+                              onGenreTap: (genre) => openCollection(
+                                genre.name,
+                                !isSerialsTab,
+                              ),
+                            );
+
+                            return SingleChildScrollView(
+                              keyboardDismissBehavior:
+                                  ScrollViewKeyboardDismissBehavior.onDrag,
+                              padding: EdgeInsets.symmetric(
+                                horizontal: horizontalPadding,
+                                vertical: verticalPadding,
+                              ),
+                              child: Center(
+                                child: isShowingResultsPage
+                                    ? ConstrainedBox(
+                                        constraints: const BoxConstraints(
+                                          maxWidth: 1120,
+                                        ),
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.stretch,
+                                          children: [
+                                            Text(
+                                              resultsHeading,
+                                              textAlign: TextAlign.center,
+                                              style: TextStyle(
+                                                fontSize: resultsTitleFontSize,
+                                                fontWeight: FontWeight.bold,
+                                                color: colorScheme.primary,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 18),
+                                            Center(
+                                              child: ConstrainedBox(
+                                                constraints:
+                                                    const BoxConstraints(
+                                                  maxWidth: 680,
+                                                ),
+                                                child: DiscoverySearchBar(
+                                                  controller: _searchController,
+                                                  hintText: isSerialsTab
+                                                      ? 'Search by title or author'
+                                                      : 'Search book clubs by name',
+                                                  onChanged: (value) =>
+                                                      setState(() {
+                                                    _searchQuery = value.trim();
+                                                    if (_searchQuery
+                                                        .isNotEmpty) {
+                                                      _activeCollectionTitle =
+                                                          null;
+                                                    }
+                                                  }),
+                                                ),
+                                              ),
+                                            ),
+                                            const SizedBox(height: 20),
+                                            _buildTrendingStyleGrid(
+                                              context: context,
+                                              items: resultsItems,
+                                              isClubItems: resultsAreClubs,
+                                              availableWidth: contentWidth,
+                                            ),
+                                          ],
+                                        ),
+                                      )
+                                    : isWide
+                                        ? ConstrainedBox(
+                                            constraints: const BoxConstraints(
+                                              maxWidth: 1120,
+                                            ),
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.stretch,
+                                              children: [
+                                                Text(
+                                                  isSerialsTab
+                                                      ? 'Discover Serials'
+                                                      : 'Discover Book Clubs',
+                                                  textAlign: TextAlign.center,
+                                                  style: TextStyle(
+                                                    fontSize: titleFontSize,
+                                                    fontWeight: FontWeight.bold,
+                                                    color: colorScheme.primary,
                                                   ),
                                                 ),
-                                                DiscoveryActionTile(
-                                                  icon: Icons
-                                                      .library_books_outlined,
-                                                  title: 'All books',
-                                                  showDivider: true,
-                                                  onTap: () => openCollection(
-                                                    'All Books',
-                                                    false,
-                                                  ),
-                                                ),
-                                                DiscoveryActionTile(
-                                                  icon: _isImportingEpub
-                                                      ? Icons
-                                                            .hourglass_top_rounded
-                                                      : Icons.add,
-                                                  title: _isImportingEpub
-                                                      ? 'Importing EPUB...'
-                                                      : 'Add your book',
-                                                  onTap: () =>
-                                                      _onImportCustomEpubPressed(
-                                                        uid: uid,
-                                                        isPremiumUser: widget
-                                                            .isPremiumUser,
+                                                const SizedBox(height: 18),
+                                                Center(
+                                                  child: ConstrainedBox(
+                                                    constraints:
+                                                        const BoxConstraints(
+                                                      maxWidth: 680,
+                                                    ),
+                                                    child: DiscoverySearchBar(
+                                                      controller:
+                                                          _searchController,
+                                                      hintText: isSerialsTab
+                                                          ? 'Search by title or author'
+                                                          : 'Search book clubs by name',
+                                                      onChanged: (value) =>
+                                                          setState(
+                                                        () => _searchQuery =
+                                                            value.trim(),
                                                       ),
-                                                ),
-                                              ]
-                                            : [
-                                                DiscoveryActionTile(
-                                                  icon:
-                                                      Icons.star_border_rounded,
-                                                  title: 'Popular book clubs',
-                                                  showDivider: true,
-                                                  onTap: () => openCollection(
-                                                    'Popular Book Clubs',
-                                                    true,
+                                                    ),
                                                   ),
                                                 ),
-                                                DiscoveryActionTile(
-                                                  icon: Icons.add,
-                                                  title: 'New book clubs',
-                                                  showDivider: true,
-                                                  onTap: () => openCollection(
-                                                    'New Book Clubs',
-                                                    true,
-                                                  ),
-                                                ),
-                                                DiscoveryActionTile(
-                                                  icon: Icons.groups_outlined,
-                                                  title: 'All book clubs',
-                                                  onTap: () => openCollection(
-                                                    'All Book Clubs',
-                                                    true,
-                                                  ),
+                                                const SizedBox(height: 24),
+                                                Row(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment.start,
+                                                  children: [
+                                                    Expanded(
+                                                      flex: 5,
+                                                      child: Column(
+                                                        crossAxisAlignment:
+                                                            CrossAxisAlignment
+                                                                .stretch,
+                                                        children: [
+                                                          trendingSection,
+                                                          const SizedBox(
+                                                            height: 18,
+                                                          ),
+                                                          quickActionsCard,
+                                                        ],
+                                                      ),
+                                                    ),
+                                                    const SizedBox(width: 32),
+                                                    Expanded(
+                                                      flex: 5,
+                                                      child: genreSection,
+                                                    ),
+                                                  ],
                                                 ),
                                               ],
-                                      ),
-                                    ),
-                                    const SizedBox(height: 20),
-                                    GenreGridSection(
-                                      sectionTitle: isSerialsTab
-                                          ? 'genres'
-                                          : 'categories',
-                                      genres: genres.cast(),
-                                      onGenreTap: (genre) => openCollection(
-                                        genre.name,
-                                        !isSerialsTab,
-                                      ),
-                                    ),
-                                  ],
-                                ),
+                                            ),
+                                          )
+                                        : ConstrainedBox(
+                                            constraints: const BoxConstraints(
+                                              maxWidth: 720,
+                                            ),
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.stretch,
+                                              children: [
+                                                Text(
+                                                  isSerialsTab
+                                                      ? 'Discover Serials'
+                                                      : 'Discover Book Clubs',
+                                                  textAlign: TextAlign.center,
+                                                  style: TextStyle(
+                                                    fontSize: titleFontSize,
+                                                    fontWeight: FontWeight.bold,
+                                                    color: colorScheme.primary,
+                                                  ),
+                                                ),
+                                                SizedBox(
+                                                  height:
+                                                      isCompactPhone ? 14 : 18,
+                                                ),
+                                                DiscoverySearchBar(
+                                                  controller: _searchController,
+                                                  hintText: isSerialsTab
+                                                      ? 'Search by title or author'
+                                                      : 'Search book clubs by name',
+                                                  onChanged: (value) =>
+                                                      setState(
+                                                    () => _searchQuery =
+                                                        value.trim(),
+                                                  ),
+                                                ),
+                                                SizedBox(
+                                                  height:
+                                                      isCompactPhone ? 16 : 20,
+                                                ),
+                                                trendingSection,
+                                                SizedBox(
+                                                  height:
+                                                      isCompactPhone ? 14 : 18,
+                                                ),
+                                                quickActionsCard,
+                                                SizedBox(
+                                                  height:
+                                                      isCompactPhone ? 16 : 20,
+                                                ),
+                                                genreSection,
+                                              ],
+                                            ),
+                                          ),
+                              ),
+                            );
+                          },
                         ),
                       ),
                     ],

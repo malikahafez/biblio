@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
-
 import '../../models/app_models.dart';
 import '../../services/auth_firestore_service.dart';
 import '../../theme/app_theme.dart';
@@ -79,6 +78,7 @@ class _BookClubPreviewScreenState extends State<BookClubPreviewScreen> {
         );
         return;
       }
+
       await authService.joinBookClub(uid: uid, clubId: widget.clubId);
       if (!mounted) return;
       setState(() {
@@ -96,6 +96,37 @@ class _BookClubPreviewScreenState extends State<BookClubPreviewScreen> {
     }
   }
 
+  Widget _buildBanner({
+    required double height,
+    required Color surfaceColor,
+    required Color mutedColor,
+    required String? bannerUrl,
+  }) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        height: height,
+        width: double.infinity,
+        color: surfaceColor,
+        child: (bannerUrl != null && bannerUrl.isNotEmpty)
+            ? Image.network(
+                bannerUrl,
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => Icon(
+                  Icons.menu_book_outlined,
+                  size: 42,
+                  color: mutedColor,
+                ),
+              )
+            : Icon(
+                Icons.menu_book_outlined,
+                size: 42,
+                color: mutedColor,
+              ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -107,43 +138,39 @@ class _BookClubPreviewScreenState extends State<BookClubPreviewScreen> {
       stream: authService.streamClubDetail(widget.clubId),
       builder: (context, clubSnap) {
         final dbClub = clubSnap.data as BookClubModel?;
-
         final resolvedClubName = (dbClub?.name.isNotEmpty ?? false)
             ? dbClub!.name
             : widget.clubName;
-        final resolvedMemberCount = dbClub != null
-            ? dbClub.memberIds.length
-            : widget.memberCount;
+        final resolvedMemberCount =
+            dbClub != null ? dbClub.memberIds.length : widget.memberCount;
         final resolvedGenre =
             (dbClub?.genre != null && dbClub!.genre!.isNotEmpty)
-            ? dbClub.genre!
-            : widget.genre;
+                ? dbClub.genre!
+                : widget.genre;
         final hostId = dbClub?.hostId ?? '';
         final bookId = dbClub?.bookId ?? '';
-        final alreadyMemberInDb =
-            dbClub != null && uid.isNotEmpty && dbClub.memberIds.contains(uid);
+        final alreadyMemberInDb = dbClub != null &&
+            uid.isNotEmpty &&
+            dbClub.memberIds.contains(uid);
         final effectiveJoined = _hasJoined || alreadyMemberInDb;
 
         return StreamBuilder(
           stream: authService.streamUsersList(),
           builder: (context, usersSnap) {
             final allUsers = (usersSnap.data as List?) ?? const [];
-            final matchedHosts = allUsers
-                .where((u) => (u as AppUser).uid == hostId)
-                .toList();
-            final hostUser = matchedHosts.isNotEmpty
-                ? matchedHosts.first as AppUser
-                : null;
-
+            final matchedHosts =
+                allUsers.where((u) => (u as AppUser).uid == hostId).toList();
+            final hostUser =
+                matchedHosts.isNotEmpty ? matchedHosts.first as AppUser : null;
             final resolvedHostName = (hostUser?.username.isNotEmpty ?? false)
                 ? hostUser!.username
                 : ((hostUser?.fullName.isNotEmpty ?? false)
-                      ? hostUser!.fullName
-                      : widget.hostName);
+                    ? hostUser!.fullName
+                    : widget.hostName);
             final resolvedHostAvatar =
                 (hostUser?.profileImageUrl.isNotEmpty ?? false)
-                ? hostUser!.profileImageUrl
-                : widget.hostAvatarUrl;
+                    ? hostUser!.profileImageUrl
+                    : widget.hostAvatarUrl;
 
             return StreamBuilder(
               stream: authService.streamBooks(),
@@ -155,11 +182,10 @@ class _BookClubPreviewScreenState extends State<BookClubPreviewScreen> {
                 final dbBook = matchedBooks.isNotEmpty
                     ? matchedBooks.first as BookModel
                     : null;
-
                 final resolvedBannerUrl =
                     (dbClub?.coverUrl != null && dbClub!.coverUrl!.isNotEmpty)
-                    ? dbClub.coverUrl
-                    : (dbBook?.coverUrl ?? widget.bannerUrl);
+                        ? dbClub.coverUrl
+                        : (dbBook?.coverUrl ?? widget.bannerUrl);
 
                 final String resolvedDescription;
                 if (dbClub != null) {
@@ -195,154 +221,248 @@ class _BookClubPreviewScreenState extends State<BookClubPreviewScreen> {
                           ),
                         ),
                         Expanded(
-                          child: SingleChildScrollView(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 28,
-                              vertical: 20,
-                            ),
-                            child: Column(
-                              children: [
-                                Text(
-                                  resolvedClubName,
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    fontSize: 26,
-                                    fontWeight: FontWeight.bold,
-                                    color: colorScheme.primary,
-                                  ),
-                                ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  '$resolvedMemberCount members',
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    color: colors.textMuted,
-                                  ),
-                                ),
-                                Text(
-                                  '($resolvedGenre)',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: colors.textMuted,
-                                  ),
-                                ),
-                                const SizedBox(height: 20),
-                                Row(
-                                  children: [
-                                    CircleAvatar(
-                                      radius: 22,
-                                      backgroundColor: colorScheme.primary
-                                          .withValues(alpha: 0.2),
-                                      backgroundImage:
-                                          (resolvedHostAvatar != null &&
-                                              resolvedHostAvatar.isNotEmpty)
-                                          ? NetworkImage(resolvedHostAvatar)
-                                          : null,
-                                      child:
-                                          (resolvedHostAvatar == null ||
-                                              resolvedHostAvatar.isEmpty)
-                                          ? Icon(
-                                              Icons.person,
-                                              color: colorScheme.primary,
-                                            )
-                                          : null,
-                                    ),
-                                    const SizedBox(width: 14),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Container(
-                                            height: 8,
-                                            decoration: BoxDecoration(
-                                              color: colorScheme.onSurface
-                                                  .withValues(alpha: 0.75),
-                                              borderRadius:
-                                                  BorderRadius.circular(4),
-                                            ),
-                                          ),
-                                          const SizedBox(height: 4),
-                                          Text(
-                                            'Hosted by $resolvedHostName',
-                                            style: TextStyle(
-                                              fontSize: 11,
-                                              color: colors.textMuted,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 18),
-                                ClipRRect(
-                                  borderRadius: BorderRadius.circular(8),
-                                  child: Container(
-                                    height: 175,
-                                    width: double.infinity,
-                                    color: colors.surfaceCard,
-                                    child:
-                                        (resolvedBannerUrl != null &&
-                                            resolvedBannerUrl.isNotEmpty)
-                                        ? Image.network(
-                                            resolvedBannerUrl,
-                                            fit: BoxFit.cover,
-                                            errorBuilder: (_, _, _) => Icon(
-                                              Icons.menu_book_outlined,
-                                              size: 42,
-                                              color: colors.textMuted,
-                                            ),
+                          child: LayoutBuilder(
+                            builder: (context, constraints) {
+                              final width = constraints.maxWidth;
+                              final isCompactPhone = width < 380;
+                              final isTablet = width >= 600 && width < 840;
+                              final isWide = width >= 840;
+
+                              final horizontalPadding = isWide
+                                  ? 40.0
+                                  : isTablet
+                                      ? 36.0
+                                      : isCompactPhone
+                                          ? 16.0
+                                          : 28.0;
+                              final verticalPadding =
+                                  isCompactPhone ? 14.0 : 20.0;
+                              final titleFontSize = isWide
+                                  ? 30.0
+                                  : isCompactPhone
+                                      ? 22.0
+                                      : 26.0;
+                              final bannerHeight = isWide
+                                  ? 280.0
+                                  : isCompactPhone
+                                      ? 145.0
+                                      : 175.0;
+                              final avatarRadius = isCompactPhone ? 20.0 : 22.0;
+
+                              final hostRow = Row(
+                                children: [
+                                  CircleAvatar(
+                                    radius: avatarRadius,
+                                    backgroundColor: colorScheme.primary
+                                        .withValues(alpha: 0.2),
+                                    backgroundImage:
+                                        (resolvedHostAvatar != null &&
+                                                resolvedHostAvatar.isNotEmpty)
+                                            ? NetworkImage(resolvedHostAvatar)
+                                            : null,
+                                    child: (resolvedHostAvatar == null ||
+                                            resolvedHostAvatar.isEmpty)
+                                        ? Icon(
+                                            Icons.person,
+                                            color: colorScheme.primary,
                                           )
-                                        : Icon(
-                                            Icons.menu_book_outlined,
-                                            size: 42,
+                                        : null,
+                                  ),
+                                  const SizedBox(width: 14),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Container(
+                                          height: 8,
+                                          decoration: BoxDecoration(
+                                            color: colorScheme.onSurface
+                                                .withValues(alpha: 0.75),
+                                            borderRadius:
+                                                BorderRadius.circular(4),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          'Hosted by $resolvedHostName',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 11,
                                             color: colors.textMuted,
                                           ),
+                                        ),
+                                      ],
+                                    ),
                                   ),
-                                ),
-                                const SizedBox(height: 20),
-                                Text(
-                                  resolvedDescription,
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    color: colors.textMuted,
-                                    height: 1.45,
-                                  ),
-                                ),
-                                const SizedBox(height: 28),
-                                SizedBox(
-                                  width: 160,
-                                  height: 44,
-                                  child: ElevatedButton(
-                                    onPressed: _isJoining
-                                        ? null
-                                        : () => _handleJoin(
+                                ],
+                              );
+
+                              final joinButton = SizedBox(
+                                width: isWide ? 200 : 160,
+                                height: 44,
+                                child: ElevatedButton(
+                                  onPressed: _isJoining
+                                      ? null
+                                      : () => _handleJoin(
                                             authService: authService,
                                             uid: uid,
                                             alreadyJoined: effectiveJoined,
                                           ),
-                                    child: _isJoining
-                                        ? SizedBox(
-                                            width: 18,
-                                            height: 18,
-                                            child: CircularProgressIndicator(
-                                              strokeWidth: 2,
-                                              color: colorScheme.onPrimary,
-                                            ),
-                                          )
-                                        : Text(
-                                            effectiveJoined ? 'Joined' : 'join',
-                                            style: const TextStyle(
-                                              fontSize: 16,
-                                              fontWeight: FontWeight.w600,
-                                            ),
+                                  child: _isJoining
+                                      ? SizedBox(
+                                          width: 18,
+                                          height: 18,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: colorScheme.onPrimary,
                                           ),
-                                  ),
+                                        )
+                                      : Text(
+                                          effectiveJoined ? 'Joined' : 'join',
+                                          style: const TextStyle(
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
                                 ),
-                              ],
-                            ),
+                              );
+
+                              final bannerWidget = _buildBanner(
+                                height: bannerHeight,
+                                surfaceColor: colors.surfaceCard,
+                                mutedColor: colors.textMuted,
+                                bannerUrl: resolvedBannerUrl,
+                              );
+
+                              return SingleChildScrollView(
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: horizontalPadding,
+                                  vertical: verticalPadding,
+                                ),
+                                child: Center(
+                                  child: isWide
+                                      ? ConstrainedBox(
+                                          constraints: const BoxConstraints(
+                                            maxWidth: 1080,
+                                          ),
+                                          child: Row(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Expanded(
+                                                flex: 5,
+                                                child: bannerWidget,
+                                              ),
+                                              const SizedBox(width: 36),
+                                              Expanded(
+                                                flex: 5,
+                                                child: Column(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment.start,
+                                                  children: [
+                                                    Text(
+                                                      resolvedClubName,
+                                                      style: TextStyle(
+                                                        fontSize: titleFontSize,
+                                                        fontWeight:
+                                                            FontWeight.bold,
+                                                        color:
+                                                            colorScheme.primary,
+                                                      ),
+                                                    ),
+                                                    const SizedBox(height: 6),
+                                                    Text(
+                                                      '$resolvedMemberCount members · $resolvedGenre',
+                                                      style: TextStyle(
+                                                        fontSize: 13,
+                                                        color: colors.textMuted,
+                                                      ),
+                                                    ),
+                                                    const SizedBox(height: 20),
+                                                    hostRow,
+                                                    const SizedBox(height: 20),
+                                                    Text(
+                                                      resolvedDescription,
+                                                      style: TextStyle(
+                                                        fontSize: 14,
+                                                        color: colors.textMuted,
+                                                        height: 1.5,
+                                                      ),
+                                                    ),
+                                                    const SizedBox(height: 28),
+                                                    joinButton,
+                                                  ],
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        )
+                                      : ConstrainedBox(
+                                          constraints: const BoxConstraints(
+                                            maxWidth: 640,
+                                          ),
+                                          child: Column(
+                                            children: [
+                                              Text(
+                                                resolvedClubName,
+                                                textAlign: TextAlign.center,
+                                                style: TextStyle(
+                                                  fontSize: titleFontSize,
+                                                  fontWeight: FontWeight.bold,
+                                                  color: colorScheme.primary,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 6),
+                                              Text(
+                                                '$resolvedMemberCount members',
+                                                style: TextStyle(
+                                                  fontSize: 13,
+                                                  color: colors.textMuted,
+                                                ),
+                                              ),
+                                              Text(
+                                                '($resolvedGenre)',
+                                                style: TextStyle(
+                                                  fontSize: 12,
+                                                  color: colors.textMuted,
+                                                ),
+                                              ),
+                                              SizedBox(
+                                                height:
+                                                    isCompactPhone ? 14 : 20,
+                                              ),
+                                              hostRow,
+                                              SizedBox(
+                                                height:
+                                                    isCompactPhone ? 14 : 18,
+                                              ),
+                                              bannerWidget,
+                                              SizedBox(
+                                                height:
+                                                    isCompactPhone ? 14 : 20,
+                                              ),
+                                              Text(
+                                                resolvedDescription,
+                                                textAlign: TextAlign.center,
+                                                style: TextStyle(
+                                                  fontSize: 14,
+                                                  color: colors.textMuted,
+                                                  height: 1.45,
+                                                ),
+                                              ),
+                                              SizedBox(
+                                                height:
+                                                    isCompactPhone ? 20 : 28,
+                                              ),
+                                              joinButton,
+                                            ],
+                                          ),
+                                        ),
+                                ),
+                              );
+                            },
                           ),
                         ),
                       ],

@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+
 import '../models/app_models.dart';
 
 class AuthFirestoreService {
@@ -7,8 +8,8 @@ class AuthFirestoreService {
   final FirebaseFirestore _db;
 
   AuthFirestoreService({FirebaseAuth? auth, FirebaseFirestore? firestore})
-      : _auth = auth ?? FirebaseAuth.instance,
-        _db = firestore ?? FirebaseFirestore.instance;
+    : _auth = auth ?? FirebaseAuth.instance,
+      _db = firestore ?? FirebaseFirestore.instance;
 
   User? get currentFirebaseUser => _auth.currentUser;
   Stream<User?> get authStateChanges => _auth.authStateChanges();
@@ -150,8 +151,9 @@ class AuthFirestoreService {
     }
 
     // Remove user from any book clubs they joined
-    final clubsSnap =
-        await _clubsCol.where('memberIds', arrayContains: uid).get();
+    final clubsSnap = await _clubsCol
+        .where('memberIds', arrayContains: uid)
+        .get();
     if (clubsSnap.docs.isNotEmpty) {
       final membershipBatch = _db.batch();
       for (final clubDoc in clubsSnap.docs) {
@@ -190,7 +192,8 @@ class AuthFirestoreService {
         .where('isPrivate', isEqualTo: false)
         .snapshots()
         .map(
-          (snap) => snap.docs.map((doc) => BookModel.fromSnapshot(doc)).toList(),
+          (snap) =>
+              snap.docs.map((doc) => BookModel.fromSnapshot(doc)).toList(),
         )
         .handleError((_) => <BookModel>[]);
 
@@ -202,7 +205,8 @@ class AuthFirestoreService {
         .where('importedByUid', isEqualTo: currentUid)
         .snapshots()
         .map(
-          (snap) => snap.docs.map((doc) => BookModel.fromSnapshot(doc)).toList(),
+          (snap) =>
+              snap.docs.map((doc) => BookModel.fromSnapshot(doc)).toList(),
         )
         .handleError((_) => <BookModel>[]);
 
@@ -340,9 +344,7 @@ class AuthFirestoreService {
         .orderBy('createdAt', descending: true)
         .limit(limit)
         .snapshots()
-        .map(
-          (snap) => snap.docs.map((d) => {'id': d.id, ...d.data()}).toList(),
-        )
+        .map((snap) => snap.docs.map((d) => {'id': d.id, ...d.data()}).toList())
         .handleError((_) => const []);
   }
 
@@ -397,9 +399,7 @@ class AuthFirestoreService {
         .collection('tbr_lists')
         .orderBy('createdAt', descending: false)
         .snapshots()
-        .map(
-          (snap) => snap.docs.map((d) => {'id': d.id, ...d.data()}).toList(),
-        )
+        .map((snap) => snap.docs.map((d) => {'id': d.id, ...d.data()}).toList())
         .handleError((_) => const []);
   }
 
@@ -465,9 +465,7 @@ class AuthFirestoreService {
         .collection('reviews')
         .orderBy('createdAt', descending: true)
         .snapshots()
-        .map(
-          (snap) => snap.docs.map((d) => {'id': d.id, ...d.data()}).toList(),
-        )
+        .map((snap) => snap.docs.map((d) => {'id': d.id, ...d.data()}).toList())
         .handleError((_) => const []);
   }
 
@@ -492,8 +490,7 @@ class AuthFirestoreService {
     String? reactorUid,
     String? reactorName,
   }) async {
-    final reviewRef =
-        _booksCol.doc(bookId).collection('reviews').doc(reviewId);
+    final reviewRef = _booksCol.doc(bookId).collection('reviews').doc(reviewId);
     await reviewRef.set({
       'reactions': {reactionKey: FieldValue.increment(1)},
     }, SetOptions(merge: true));
@@ -503,8 +500,9 @@ class AuthFirestoreService {
 
     final reviewSnap = await reviewRef.get();
     final contentOwnerUid =
-        (reviewSnap.data() as Map<String, dynamic>?)?['reviewerId'] as String? ??
-            '';
+        (reviewSnap.data() as Map<String, dynamic>?)?['reviewerId']
+            as String? ??
+        '';
     if (contentOwnerUid.isEmpty || contentOwnerUid == effectiveReactorUid) {
       return;
     }
@@ -548,9 +546,7 @@ class AuthFirestoreService {
     }
     return query
         .snapshots()
-        .map(
-          (snap) => snap.docs.map(DiscussionPostModel.fromSnapshot).toList(),
-        )
+        .map((snap) => snap.docs.map(DiscussionPostModel.fromSnapshot).toList())
         .handleError((_) => <DiscussionPostModel>[]);
   }
 
@@ -561,18 +557,22 @@ class AuthFirestoreService {
     String? reactorUid,
     String? reactorName,
   }) async {
-    final postRef = _clubsCol.doc(clubId).collection('posts').doc(postId);
-    await postRef.set({
-      'reactions': {reactionKey: FieldValue.increment(1)},
-    }, SetOptions(merge: true));
-
     final effectiveReactorUid = reactorUid ?? currentFirebaseUser?.uid ?? '';
     if (effectiveReactorUid.isEmpty) return;
+
+    final postRef = _clubsCol.doc(clubId).collection('posts').doc(postId);
+
+    final added = await _toggleSingleReactionTransaction(
+      docRef: postRef,
+      reactorUid: effectiveReactorUid,
+      reactionKey: reactionKey,
+    );
+    if (!added) return;
 
     final postSnap = await postRef.get();
     final contentOwnerUid =
         (postSnap.data() as Map<String, dynamic>?)?['authorId'] as String? ??
-            '';
+        '';
     if (contentOwnerUid.isEmpty || contentOwnerUid == effectiveReactorUid) {
       return;
     }
@@ -659,8 +659,9 @@ class AuthFirestoreService {
     if (updateGenre) updates['genre'] = genre;
     if (updateMaxParticipants) updates['maxParticipants'] = maxParticipants;
     if (updateDeadline) {
-      updates['deadline'] =
-          deadline != null ? Timestamp.fromDate(deadline) : null;
+      updates['deadline'] = deadline != null
+          ? Timestamp.fromDate(deadline)
+          : null;
     }
     await _clubsCol.doc(clubId).set(updates, SetOptions(merge: true));
   }
@@ -731,9 +732,7 @@ class AuthFirestoreService {
         .collection('comments')
         .orderBy('createdAt', descending: false)
         .snapshots()
-        .map(
-          (snap) => snap.docs.map((d) => {'id': d.id, ...d.data()}).toList(),
-        )
+        .map((snap) => snap.docs.map((d) => {'id': d.id, ...d.data()}).toList())
         .handleError((_) => const []);
   }
 
@@ -772,7 +771,7 @@ class AuthFirestoreService {
     final postSnap = await postRef.get();
     final postAuthorId =
         (postSnap.data() as Map<String, dynamic>?)?['authorId'] as String? ??
-            '';
+        '';
 
     String? resolvedReplyUid = replyToAuthorId;
     if ((resolvedReplyUid == null || resolvedReplyUid.isEmpty) &&
@@ -813,6 +812,53 @@ class AuthFirestoreService {
     }
   }
 
+  Future<bool> _toggleSingleReactionTransaction({
+    required DocumentReference docRef,
+    required String reactorUid,
+    required String reactionKey,
+  }) async {
+    return _db.runTransaction<bool>((tx) async {
+      final snap = await tx.get(docRef);
+      final data = snap.data() as Map<String, dynamic>? ?? const {};
+      final rawReactions = Map<String, dynamic>.from(
+        (data['reactions'] as Map?) ?? const {},
+      );
+      final rawUserReactions = Map<String, dynamic>.from(
+        (data['userReactions'] as Map?) ?? const {},
+      );
+
+      final previousKey = rawUserReactions[reactorUid]?.toString() ?? '';
+
+      if (previousKey == reactionKey) {
+        // Tap same reaction -> remove it
+        final currentCount = (rawReactions[reactionKey] as num?)?.toInt() ?? 0;
+        rawReactions[reactionKey] = (currentCount - 1).clamp(0, 1 << 30);
+        rawUserReactions.remove(reactorUid);
+        tx.set(docRef, {
+          'reactions': rawReactions,
+          'userReactions': rawUserReactions,
+        }, SetOptions(merge: true));
+        return false;
+      }
+
+      // Tap different reaction -> remove previous reaction if any, then add new one
+      if (previousKey.isNotEmpty) {
+        final prevCount = (rawReactions[previousKey] as num?)?.toInt() ?? 0;
+        rawReactions[previousKey] = (prevCount - 1).clamp(0, 1 << 30);
+      }
+
+      final nextCount = (rawReactions[reactionKey] as num?)?.toInt() ?? 0;
+      rawReactions[reactionKey] = nextCount + 1;
+      rawUserReactions[reactorUid] = reactionKey;
+
+      tx.set(docRef, {
+        'reactions': rawReactions,
+        'userReactions': rawUserReactions,
+      }, SetOptions(merge: true));
+      return true;
+    });
+  }
+
   Future<void> reactToPostComment({
     required String clubId,
     required String postId,
@@ -821,23 +867,27 @@ class AuthFirestoreService {
     String? reactorUid,
     String? reactorName,
   }) async {
+    final effectiveReactorUid = reactorUid ?? currentFirebaseUser?.uid ?? '';
+    if (effectiveReactorUid.isEmpty) return;
+
     final commentRef = _clubsCol
         .doc(clubId)
         .collection('posts')
         .doc(postId)
         .collection('comments')
         .doc(commentId);
-    await commentRef.set({
-      'reactions': {reactionKey: FieldValue.increment(1)},
-    }, SetOptions(merge: true));
 
-    final effectiveReactorUid = reactorUid ?? currentFirebaseUser?.uid ?? '';
-    if (effectiveReactorUid.isEmpty) return;
+    final added = await _toggleSingleReactionTransaction(
+      docRef: commentRef,
+      reactorUid: effectiveReactorUid,
+      reactionKey: reactionKey,
+    );
+    if (!added) return;
 
     final commentSnap = await commentRef.get();
     final contentOwnerUid =
         (commentSnap.data() as Map<String, dynamic>?)?['authorId'] as String? ??
-            '';
+        '';
     if (contentOwnerUid.isEmpty || contentOwnerUid == effectiveReactorUid) {
       return;
     }
@@ -1014,9 +1064,7 @@ class AuthFirestoreService {
         .where('issueNumber', isEqualTo: issueNumber)
         .orderBy('createdAt', descending: false)
         .snapshots()
-        .map(
-          (snap) => snap.docs.map((d) => {'id': d.id, ...d.data()}).toList(),
-        )
+        .map((snap) => snap.docs.map((d) => {'id': d.id, ...d.data()}).toList())
         .handleError((_) => const []);
   }
 
@@ -1032,10 +1080,10 @@ class AuthFirestoreService {
         .doc(bookId)
         .collection('notes')
         .add({
-      'issueNumber': issueNumber,
-      'text': text.trim(),
-      'createdAt': Timestamp.fromDate(DateTime.now()),
-    });
+          'issueNumber': issueNumber,
+          'text': text.trim(),
+          'createdAt': Timestamp.fromDate(DateTime.now()),
+        });
   }
 
   // serial details:
@@ -1243,21 +1291,25 @@ class AuthFirestoreService {
     final trimmedCode = (inviteCode ?? '').trim().toUpperCase();
 
     if (trimmedId.isNotEmpty) {
-      return _clubsCol.doc(trimmedId).snapshots().asyncMap((doc) async {
-        if (doc.exists && doc.data() != null) {
-          return BookClubModel.fromSnapshot(doc);
-        }
-        if (trimmedCode.isNotEmpty) {
-          final byCode = await _clubsCol
-              .where('inviteCode', isEqualTo: trimmedCode)
-              .limit(1)
-              .get();
-          if (byCode.docs.isNotEmpty) {
-            return BookClubModel.fromSnapshot(byCode.docs.first);
-          }
-        }
-        return null;
-      }).handleError((_) => null);
+      return _clubsCol
+          .doc(trimmedId)
+          .snapshots()
+          .asyncMap((doc) async {
+            if (doc.exists && doc.data() != null) {
+              return BookClubModel.fromSnapshot(doc);
+            }
+            if (trimmedCode.isNotEmpty) {
+              final byCode = await _clubsCol
+                  .where('inviteCode', isEqualTo: trimmedCode)
+                  .limit(1)
+                  .get();
+              if (byCode.docs.isNotEmpty) {
+                return BookClubModel.fromSnapshot(byCode.docs.first);
+              }
+            }
+            return null;
+          })
+          .handleError((_) => null);
     }
 
     if (trimmedCode.isNotEmpty) {
@@ -1299,7 +1351,8 @@ class AuthFirestoreService {
   /// Creates an in-app + FCM-trigger notification document for [recipientUid].
   Future<void> createUserNotification({
     required String recipientUid,
-    required String type, // 'club_post' | 'club_comment' | 'reaction' | 'serial_unlock'
+    required String
+    type, // 'club_post' | 'club_comment' | 'reaction' | 'serial_unlock'
     required String title,
     required String body,
     String? route,

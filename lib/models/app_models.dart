@@ -342,6 +342,7 @@ class DiscussionPostModel {
   final String bodyText;
   final bool containsSpoiler;
   final Map<String, int> reactions;
+  final Map<String, String> userReactions;
   final int commentCount;
   final DateTime createdAt;
 
@@ -354,6 +355,7 @@ class DiscussionPostModel {
     required this.bodyText,
     this.containsSpoiler = false,
     this.reactions = const {},
+    this.userReactions = const {},
     this.commentCount = 0,
     required this.createdAt,
   });
@@ -361,6 +363,7 @@ class DiscussionPostModel {
   factory DiscussionPostModel.fromMap(String id, Map<String, dynamic> map) {
     final ts = map['createdAt'];
     final rawReactions = (map['reactions'] as Map?) ?? const {};
+    final rawUserReactions = (map['userReactions'] as Map?) ?? const {};
     return DiscussionPostModel(
       id: id,
       clubId: (map['clubId'] as String?) ?? '',
@@ -371,6 +374,9 @@ class DiscussionPostModel {
       containsSpoiler: (map['containsSpoiler'] as bool?) ?? false,
       reactions: rawReactions.map(
         (k, v) => MapEntry(k.toString(), (v as num?)?.toInt() ?? 0),
+      ),
+      userReactions: rawUserReactions.map(
+        (k, v) => MapEntry(k.toString(), v?.toString() ?? ''),
       ),
       commentCount: (map['commentCount'] as num?)?.toInt() ?? 0,
       createdAt: ts is Timestamp ? ts.toDate() : DateTime.now(),
@@ -391,6 +397,7 @@ class DiscussionPostModel {
       'bodyText': bodyText,
       'containsSpoiler': containsSpoiler,
       'reactions': reactions,
+      'userReactions': userReactions,
       'commentCount': commentCount,
       'createdAt': Timestamp.fromDate(createdAt),
     };

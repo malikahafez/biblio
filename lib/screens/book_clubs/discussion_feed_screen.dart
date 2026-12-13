@@ -43,6 +43,9 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
   late Stream _clubPostsStream;
   final Map<String, Stream> _commentStreams = {};
 
+  // Prevents double-tap race conditions while Firestore transaction completes
+  final Set<String> _inFlightReactions = {};
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -97,6 +100,43 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
     }
   }
 
+  Future<void> _togglePostReaction(String postId, String reactionKey) async {
+    final lockKey = 'post:$postId';
+    if (_uid.isEmpty || _inFlightReactions.contains(lockKey)) return;
+    _inFlightReactions.add(lockKey);
+    try {
+      await _authService.reactToClubPost(
+        clubId: widget.clubId,
+        postId: postId,
+        reactionKey: reactionKey,
+        reactorUid: _uid,
+      );
+    } finally {
+      _inFlightReactions.remove(lockKey);
+    }
+  }
+
+  Future<void> _toggleCommentReaction(
+    String postId,
+    String commentId,
+    String reactionKey,
+  ) async {
+    final lockKey = 'comment:$commentId';
+    if (_uid.isEmpty || _inFlightReactions.contains(lockKey)) return;
+    _inFlightReactions.add(lockKey);
+    try {
+      await _authService.reactToPostComment(
+        clubId: widget.clubId,
+        postId: postId,
+        commentId: commentId,
+        reactionKey: reactionKey,
+        reactorUid: _uid,
+      );
+    } finally {
+      _inFlightReactions.remove(lockKey);
+    }
+  }
+
   Future<void> _showNewHostPostDialog({
     required bool effectiveIsHost,
     required bool isClubEnded,
@@ -130,31 +170,35 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
       builder: (ctx) => StatefulBuilder(
         builder: (dialogCtx, setDialogState) => AlertDialog(
           title: const Text('New Discussion Post'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: controller,
-                  maxLines: 4,
-                  enabled: !isSaving,
-                  decoration: const InputDecoration(
-                    hintText: 'Share a discussion question or prompt...',
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: controller,
+                    maxLines: 4,
+                    enabled: !isSaving,
+                    decoration: const InputDecoration(
+                      hintText: 'Share a discussion question or prompt...',
+                    ),
                   ),
-                ),
-                const SizedBox(height: 8),
-                Material(
-                  type: MaterialType.transparency,
-                  child: SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Contains spoilers'),
-                    value: containsSpoiler,
-                    onChanged: isSaving
-                        ? null
-                        : (val) => setDialogState(() => containsSpoiler = val),
+                  const SizedBox(height: 8),
+                  Material(
+                    type: MaterialType.transparency,
+                    child: SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Contains spoilers'),
+                      value: containsSpoiler,
+                      onChanged: isSaving
+                          ? null
+                          : (val) =>
+                              setDialogState(() => containsSpoiler = val),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
           actions: [
@@ -247,6 +291,7 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      constraints: const BoxConstraints(maxWidth: 600),
       builder: (ctx) {
         return StatefulBuilder(
           builder: (sheetCtx, setSheetState) => SafeArea(
@@ -376,9 +421,8 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
       builder: (context, userSnap) {
         final user = userSnap.data as AppUser?;
         final hideSpoilersByDefault = user?.hideSpoilersByDefault ?? true;
-        final currentUsername = (user?.username.isNotEmpty ?? false)
-            ? user!.username
-            : 'Member';
+        final currentUsername =
+            (user?.username.isNotEmpty ?? false) ? user!.username : 'Member';
         final currentAvatarUrl = (user?.profileImageUrl.isNotEmpty ?? false)
             ? user!.profileImageUrl
             : null;
@@ -387,9 +431,8 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
           stream: _clubDetailStream,
           builder: (context, clubSnap) {
             final dbClub = clubSnap.data as BookClubModel?;
-            final effectiveIsHost = dbClub != null
-                ? (dbClub.hostId == _uid)
-                : widget.isHost;
+            final effectiveIsHost =
+                dbClub != null ? (dbClub.hostId == _uid) : widget.isHost;
             final isClubEnded = dbClub?.isEnded ?? false;
 
             return StreamBuilder(
@@ -417,224 +460,318 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
                       },
                       child: Scaffold(
                         body: SafeArea(
-                          child: Column(
-                            children: [
-                              PageTopBar(
-                                showBackButton: true,
-                                onBackPressed: _handleBackFromDiscussions,
-                                trailingAction: (effectiveIsHost && !isClubEnded)
-                                    ? IconButton(
-                                        icon: Icon(
-                                          Icons.add,
-                                          size: 28,
-                                          color: colorScheme.onSurface,
-                                        ),
-                                        onPressed: () => _showNewHostPostDialog(
-                                          effectiveIsHost: effectiveIsHost,
-                                          isClubEnded: isClubEnded,
-                                          authorName: currentUsername,
-                                          authorAvatarUrl: currentAvatarUrl,
-                                        ),
-                                      )
-                                    : const SizedBox(width: 48),
-                              ),
-                              const SizedBox(height: 16),
-                              Text(
-                                'Discussion',
-                                style: TextStyle(
-                                  fontSize: 26,
-                                  fontWeight: FontWeight.bold,
-                                  color: colorScheme.primary,
-                                ),
-                              ),
-                              const SizedBox(height: 16),
-                              if (isClubEnded)
-                                Container(
-                                  width: double.infinity,
-                                  margin:
-                                      const EdgeInsets.fromLTRB(24, 0, 24, 12),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                    vertical: 10,
+                          child: LayoutBuilder(
+                            builder: (context, constraints) {
+                              final width = constraints.maxWidth;
+                              final height = constraints.maxHeight;
+
+                              final isCompactPhone = width < 380;
+                              final isTablet = width >= 600 && width < 900;
+                              final isDesktop = width >= 900;
+                              final isShortViewport = height < 620;
+
+                              final horizontalPadding = isDesktop
+                                  ? 48.0
+                                  : isTablet
+                                      ? 36.0
+                                      : isCompactPhone
+                                          ? 16.0
+                                          : 24.0;
+                              final titleFontSize = isDesktop
+                                  ? 28.0
+                                  : isCompactPhone
+                                      ? 22.0
+                                      : 26.0;
+
+                              return Column(
+                                children: [
+                                  PageTopBar(
+                                    showBackButton: true,
+                                    onBackPressed: _handleBackFromDiscussions,
+                                    trailingAction:
+                                        (effectiveIsHost && !isClubEnded)
+                                            ? IconButton(
+                                                icon: Icon(
+                                                  Icons.add,
+                                                  size: 28,
+                                                  color: colorScheme.onSurface,
+                                                ),
+                                                onPressed: () =>
+                                                    _showNewHostPostDialog(
+                                                  effectiveIsHost:
+                                                      effectiveIsHost,
+                                                  isClubEnded: isClubEnded,
+                                                  authorName: currentUsername,
+                                                  authorAvatarUrl:
+                                                      currentAvatarUrl,
+                                                ),
+                                              )
+                                            : const SizedBox(width: 48),
                                   ),
-                                  decoration: BoxDecoration(
-                                    color: colors.surfaceCard,
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  child: Text(
-                                    'This book club has ended. Discussions are read-only.',
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: colors.textMuted,
+                                  SizedBox(height: isShortViewport ? 8 : 14),
+                                  Padding(
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: horizontalPadding,
+                                    ),
+                                    child: Text(
+                                      'Discussion',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        fontSize: titleFontSize,
+                                        fontWeight: FontWeight.bold,
+                                        color: colorScheme.primary,
+                                      ),
                                     ),
                                   ),
-                                ),
-                              Expanded(
-                                child: ListView.builder(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 24,
-                                  ),
-                                  itemCount: postCount + 1,
-                                  itemBuilder: (context, index) {
-                                    if (index == postCount) {
-                                      return Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          vertical: 12,
+                                  SizedBox(height: isShortViewport ? 10 : 16),
+                                  if (isClubEnded)
+                                    Center(
+                                      child: ConstrainedBox(
+                                        constraints: const BoxConstraints(
+                                          maxWidth: 720,
                                         ),
-                                        child: Column(
-                                          children: [
-                                            if (postCount == 0)
-                                              Padding(
-                                                padding: const EdgeInsets.only(
-                                                  bottom: 16,
-                                                ),
-                                                child: Text(
-                                                  'No discussion posts yet.',
-                                                  style: TextStyle(
-                                                    color: colors.textMuted,
-                                                  ),
-                                                ),
-                                              ),
-                                            TextButton(
-                                              onPressed: () {
-                                                setState(() {
-                                                  _postLimit += 10;
-                                                  _clubPostsStream =
-                                                      _authService
-                                                          .streamClubPosts(
-                                                    widget.clubId,
-                                                    limit: _postLimit,
-                                                  );
-                                                });
-                                                widget.onLoadOlderPosts?.call();
-                                              },
-                                              child: Text(
-                                                'older posts',
-                                                style: TextStyle(
-                                                  color: colors.textMuted,
-                                                ),
-                                              ),
+                                        child: Container(
+                                          width: double.infinity,
+                                          margin: EdgeInsets.fromLTRB(
+                                            horizontalPadding,
+                                            0,
+                                            horizontalPadding,
+                                            12,
+                                          ),
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 14,
+                                            vertical: 10,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: colors.surfaceCard,
+                                            borderRadius: BorderRadius.circular(
+                                              10,
                                             ),
-                                            Icon(
-                                              Icons.keyboard_arrow_down,
+                                          ),
+                                          child: Text(
+                                            'This book club has ended. Discussions are read-only.',
+                                            textAlign: TextAlign.center,
+                                            style: TextStyle(
+                                              fontSize: 12,
                                               color: colors.textMuted,
                                             ),
-                                          ],
+                                          ),
                                         ),
-                                      );
-                                    }
+                                      ),
+                                    ),
+                                  Expanded(
+                                    child: ListView.builder(
+                                      padding: EdgeInsets.symmetric(
+                                        horizontal: horizontalPadding,
+                                      ),
+                                      itemCount: postCount + 1,
+                                      itemBuilder: (context, index) {
+                                        Widget wrapFeedItem(Widget child) {
+                                          return Center(
+                                            child: ConstrainedBox(
+                                              constraints: const BoxConstraints(
+                                                maxWidth: 720,
+                                              ),
+                                              child: child,
+                                            ),
+                                          );
+                                        }
 
-                                    if (usingFallback) {
-                                      return widget.posts[index] as Widget;
-                                    }
+                                        if (index == postCount) {
+                                          return wrapFeedItem(
+                                            Padding(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                vertical: 12,
+                                              ),
+                                              child: Column(
+                                                children: [
+                                                  if (postCount == 0)
+                                                    Padding(
+                                                      padding:
+                                                          const EdgeInsets.only(
+                                                        bottom: 16,
+                                                      ),
+                                                      child: Text(
+                                                        'No discussion posts yet.',
+                                                        style: TextStyle(
+                                                          color:
+                                                              colors.textMuted,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  TextButton(
+                                                    onPressed: () {
+                                                      setState(() {
+                                                        _postLimit += 10;
+                                                        _clubPostsStream =
+                                                            _authService
+                                                                .streamClubPosts(
+                                                          widget.clubId,
+                                                          limit: _postLimit,
+                                                        );
+                                                      });
+                                                      widget.onLoadOlderPosts
+                                                          ?.call();
+                                                    },
+                                                    child: Text(
+                                                      'older posts',
+                                                      style: TextStyle(
+                                                        color: colors.textMuted,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  Icon(
+                                                    Icons.keyboard_arrow_down,
+                                                    color: colors.textMuted,
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          );
+                                        }
 
-                                    final post =
-                                        dbPosts[index] as DiscussionPostModel;
-                                    final authorUser = userById[post.authorId];
-                                    final liveAvatarUrl =
-                                        (authorUser?.profileImageUrl.isNotEmpty ??
+                                        if (usingFallback) {
+                                          return wrapFeedItem(
+                                            widget.posts[index] as Widget,
+                                          );
+                                        }
+
+                                        final post =
+                                            dbPosts[index] as DiscussionPostModel;
+                                        final authorUser =
+                                            userById[post.authorId];
+                                        final liveAvatarUrl = (authorUser
+                                                    ?.profileImageUrl
+                                                    .isNotEmpty ??
                                                 false)
                                             ? authorUser!.profileImageUrl
                                             : post.authorAvatarUrl;
-                                    final liveAuthorName =
-                                        (authorUser?.username.isNotEmpty ??
+                                        final liveAuthorName = (authorUser
+                                                    ?.username.isNotEmpty ??
                                                 false)
                                             ? authorUser!.username
                                             : post.authorName;
 
-                                    return StreamBuilder(
-                                      stream: _getCommentsStream(post.id),
-                                      builder: (context, commentsSnap) {
-                                        final rawComments =
-                                            (commentsSnap.data as List?) ??
-                                                const [];
-                                        final formattedReplies =
-                                            rawComments.map((item) {
-                                          final c = item as Map;
-                                          final createdAt = c['createdAt'];
-                                          final formattedDate =
-                                              createdAt is Timestamp
-                                                  ? _formatDateTime(
-                                                      createdAt.toDate(),
-                                                    )
-                                                  : '';
-                                          final commentAuthorId =
-                                              (c['authorId'] as String?) ?? '';
-                                          final commentAuthor =
-                                              userById[commentAuthorId];
-                                          final liveReplyAuthor =
-                                              (commentAuthor
-                                                          ?.username.isNotEmpty ??
-                                                      false)
-                                                  ? commentAuthor!.username
-                                                  : ((c['authorName']
-                                                          as String?) ??
-                                                      'Member');
-                                          return <String, dynamic>{
-                                            'id': (c['id'] as String?) ?? '',
-                                            'authorName': liveReplyAuthor,
-                                            'replyToAuthor':
-                                                c['replyToAuthor'] as String?,
-                                            'bodyText':
-                                                (c['bodyText'] as String?) ?? '',
-                                            'containsSpoiler':
-                                                (c['containsSpoiler']
-                                                        as bool?) ??
-                                                    false,
-                                            'formattedDate': formattedDate,
-                                            'reactions':
-                                                (c['reactions'] as Map?) ??
-                                                    const {},
-                                          };
-                                        }).toList();
+                                        return wrapFeedItem(
+                                          StreamBuilder(
+                                            stream: _getCommentsStream(post.id),
+                                            builder: (context, commentsSnap) {
+                                              final rawComments =
+                                                  (commentsSnap.data
+                                                          as List?) ??
+                                                      const [];
+                                              final formattedReplies =
+                                                  rawComments.map((item) {
+                                                final c = item as Map;
+                                                final createdAt =
+                                                    c['createdAt'];
+                                                final formattedDate =
+                                                    createdAt is Timestamp
+                                                        ? _formatDateTime(
+                                                            createdAt.toDate(),
+                                                          )
+                                                        : '';
+                                                final commentAuthorId =
+                                                    (c['authorId']
+                                                            as String?) ??
+                                                        '';
+                                                final commentAuthor =
+                                                    userById[commentAuthorId];
+                                                final liveReplyAuthor =
+                                                    (commentAuthor?.username
+                                                                .isNotEmpty ??
+                                                            false)
+                                                        ? commentAuthor!
+                                                            .username
+                                                        : ((c['authorName']
+                                                                as String?) ??
+                                                            'Member');
+                                                final userReactions =
+                                                    (c['userReactions']
+                                                            as Map?) ??
+                                                        const {};
+                                                final selectedReaction =
+                                                    _uid.isNotEmpty
+                                                        ? (userReactions[_uid]
+                                                                ?.toString() ??
+                                                            '')
+                                                        : '';
 
-                                        return DiscussionPostCard(
-                                          postId: post.id,
-                                          authorName: liveAuthorName,
-                                          authorAvatarUrl: liveAvatarUrl,
-                                          formattedDate: _formatDateTime(
-                                            post.createdAt,
-                                          ),
-                                          bodyText: post.bodyText,
-                                          containsSpoiler: post.containsSpoiler,
-                                          hideSpoilerByDefault:
-                                              hideSpoilersByDefault,
-                                          commentCount: formattedReplies.length,
-                                          postReactions: post.reactions,
-                                          replies: formattedReplies,
-                                          onReactPost: (reactionKey) {
-                                            _authService.reactToClubPost(
-                                              clubId: widget.clubId,
-                                              postId: post.id,
-                                              reactionKey: reactionKey,
-                                            );
-                                          },
-                                          onReactComment: (
-                                            commentId,
-                                            reactionKey,
-                                          ) {
-                                            _authService.reactToPostComment(
-                                              clubId: widget.clubId,
-                                              postId: post.id,
-                                              commentId: commentId,
-                                              reactionKey: reactionKey,
-                                            );
-                                          },
-                                          onReply: (replyToAuthor) =>
-                                              _showCommentSheet(
-                                            isClubEnded: isClubEnded,
-                                            postId: post.id,
-                                            replyToAuthor: replyToAuthor,
-                                            authorName: currentUsername,
+                                                return <String, dynamic>{
+                                                  'id': (c['id'] as String?) ??
+                                                      '',
+                                                  'authorName': liveReplyAuthor,
+                                                  'replyToAuthor':
+                                                      c['replyToAuthor']
+                                                          as String?,
+                                                  'bodyText': (c['bodyText']
+                                                          as String?) ??
+                                                      '',
+                                                  'containsSpoiler':
+                                                      (c['containsSpoiler']
+                                                              as bool?) ??
+                                                          false,
+                                                  'formattedDate':
+                                                      formattedDate,
+                                                  'reactions': (c['reactions']
+                                                          as Map?) ??
+                                                      const {},
+                                                  'selectedReaction':
+                                                      selectedReaction
+                                                              .isNotEmpty
+                                                          ? selectedReaction
+                                                          : null,
+                                                };
+                                              }).toList();
+
+                                              return DiscussionPostCard(
+                                                postId: post.id,
+                                                authorName: liveAuthorName,
+                                                authorAvatarUrl: liveAvatarUrl,
+                                                formattedDate: _formatDateTime(
+                                                  post.createdAt,
+                                                ),
+                                                bodyText: post.bodyText,
+                                                containsSpoiler:
+                                                    post.containsSpoiler,
+                                                hideSpoilerByDefault:
+                                                    hideSpoilersByDefault,
+                                                commentCount:
+                                                    formattedReplies.length,
+                                                postReactions: post.reactions,
+                                                replies: formattedReplies,
+                                                onReactPost: (reactionKey) =>
+                                                    _togglePostReaction(
+                                                  post.id,
+                                                  reactionKey,
+                                                ),
+                                                onReactComment: (
+                                                  commentId,
+                                                  reactionKey,
+                                                ) =>
+                                                    _toggleCommentReaction(
+                                                  post.id,
+                                                  commentId,
+                                                  reactionKey,
+                                                ),
+                                                onReply: (replyToAuthor) =>
+                                                    _showCommentSheet(
+                                                  isClubEnded: isClubEnded,
+                                                  postId: post.id,
+                                                  replyToAuthor: replyToAuthor,
+                                                  authorName: currentUsername,
+                                                ),
+                                              );
+                                            },
                                           ),
                                         );
                                       },
-                                    );
-                                  },
-                                ),
-                              ),
-                            ],
+                                    ),
+                                  ),
+                                ],
+                              );
+                            },
                           ),
                         ),
                       ),

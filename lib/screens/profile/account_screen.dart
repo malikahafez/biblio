@@ -1,8 +1,10 @@
+import 'package:biblio/services/push_notification_service.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
+
 import '../../models/app_models.dart';
 import '../../providers/theme_provider.dart';
 import '../../services/auth_firestore_service.dart';
@@ -74,7 +76,10 @@ class _AccountScreenState extends State<AccountScreen> {
     return query.docs.isNotEmpty;
   }
 
-  Future<bool> _isEmailTakenByOther(String candidate, String currentEmail) async {
+  Future<bool> _isEmailTakenByOther(
+    String candidate,
+    String currentEmail,
+  ) async {
     final trimmed = candidate.trim().toLowerCase();
     if (trimmed == currentEmail.trim().toLowerCase()) return false;
     final query = await FirebaseFirestore.instance
@@ -143,20 +148,19 @@ class _AccountScreenState extends State<AccountScreen> {
               });
 
               try {
-                final uploadedUrl =
-                    await driveService.pickAndUploadUserProfileImage(
-                  uid: user.uid,
-                  source: source,
-                );
+                final uploadedUrl = await driveService
+                    .pickAndUploadUserProfileImage(
+                      uid: user.uid,
+                      source: source,
+                    );
 
                 if (uploadedUrl != null && uploadedUrl.isNotEmpty) {
                   await FirebaseFirestore.instance
                       .collection('users')
                       .doc(user.uid)
-                      .set(
-                    {'profileImageUrl': uploadedUrl},
-                    SetOptions(merge: true),
-                  );
+                      .set({
+                        'profileImageUrl': uploadedUrl,
+                      }, SetOptions(merge: true));
 
                   if (modalContext.mounted) {
                     setModalState(() {
@@ -167,7 +171,9 @@ class _AccountScreenState extends State<AccountScreen> {
                   if (mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(
-                        content: Text('Profile picture uploaded to Google Drive.'),
+                        content: Text(
+                          'Profile picture uploaded to Google Drive.',
+                        ),
                       ),
                     );
                   }
@@ -233,14 +239,14 @@ class _AccountScreenState extends State<AccountScreen> {
                                         ),
                                       )
                                     : (!hasPreviewAvatar
-                                        ? Icon(
-                                            Icons.person,
-                                            size: 38,
-                                            color: Theme.of(modalContext)
-                                                .colorScheme
-                                                .primary,
-                                          )
-                                        : null),
+                                          ? Icon(
+                                              Icons.person,
+                                              size: 38,
+                                              color: Theme.of(modalContext)
+                                                  .colorScheme
+                                                  .primary,
+                                            )
+                                          : null),
                               ),
                               Container(
                                 padding: const EdgeInsets.all(6),
@@ -312,8 +318,7 @@ class _AccountScreenState extends State<AccountScreen> {
                                 final nextPassword = passwordCtrl.text;
                                 if (nextUsername.length < 3) {
                                   setModalState(() {
-                                    errorMsg =
-                                        'Username must be at least 3 characters.';
+                                    errorMsg = 'Username must be at least 3 characters.';
                                     isSaving = false;
                                   });
                                   return;
@@ -334,8 +339,7 @@ class _AccountScreenState extends State<AccountScreen> {
                                   currentEmail,
                                 )) {
                                   setModalState(() {
-                                    errorMsg =
-                                        'That email is already associated with an account.';
+                                    errorMsg = 'That email is already associated with an account.';
                                     isSaving = false;
                                   });
                                   return;
@@ -350,8 +354,7 @@ class _AccountScreenState extends State<AccountScreen> {
                                   if (nextPassword.isNotEmpty) {
                                     if (nextPassword.length < 6) {
                                       setModalState(() {
-                                        errorMsg =
-                                            'Password must be at least 6 characters.';
+                                        errorMsg = 'Password must be at least 6 characters.';
                                         isSaving = false;
                                       });
                                       return;
@@ -362,10 +365,11 @@ class _AccountScreenState extends State<AccountScreen> {
                                       .collection('users')
                                       .doc(user.uid)
                                       .update({
-                                    'username': nextUsername,
-                                    'usernameLower': nextUsername.toLowerCase(),
-                                    'email': nextEmail,
-                                  });
+                                        'username': nextUsername,
+                                        'usernameLower': nextUsername
+                                            .toLowerCase(),
+                                        'email': nextEmail,
+                                      });
                                 }
                                 widget.onProfileUpdated?.call();
                                 if (modalContext.mounted) {
@@ -376,13 +380,12 @@ class _AccountScreenState extends State<AccountScreen> {
                                   errorMsg = e.code == 'requires-recent-login'
                                       ? 'Please log out and log back in before changing sensitive account details.'
                                       : (e.message ??
-                                          'Could not update profile.');
+                                            'Could not update profile.');
                                   isSaving = false;
                                 });
                               } catch (_) {
                                 setModalState(() {
-                                  errorMsg =
-                                      'Failed to save changes. Please try again.';
+                                  errorMsg = 'Failed to save changes. Please try again.';
                                   isSaving = false;
                                 });
                               }
@@ -485,14 +488,14 @@ class _AccountScreenState extends State<AccountScreen> {
                         }
                       } on FirebaseAuthException catch (e) {
                         setDialogState(() {
-                          dialogError = e.message ??
+                          dialogError =
+                              e.message ??
                               'Incorrect password. Please try again.';
                           isSubmitting = false;
                         });
                       } catch (_) {
                         setDialogState(() {
-                          dialogError =
-                              'Could not verify your identity. Please try again.';
+                          dialogError = 'Could not verify your identity. Please try again.';
                           isSubmitting = false;
                         });
                       }
@@ -572,9 +575,9 @@ class _AccountScreenState extends State<AccountScreen> {
       }
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not delete account: $e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Could not delete account: $e')));
     }
   }
 
@@ -605,13 +608,14 @@ class _AccountScreenState extends State<AccountScreen> {
         final resolvedFullName = (dbUser?.fullName.isNotEmpty ?? false)
             ? dbUser!.fullName
             : (resolvedUsername.isNotEmpty
-                ? resolvedUsername
-                : widget.fullName);
+                  ? resolvedUsername
+                  : widget.fullName);
         final resolvedEmail = (dbUser?.email.isNotEmpty ?? false)
             ? dbUser!.email
             : (authService.currentFirebaseUser?.email ?? widget.email);
-        final resolvedJoinedDate =
-            dbUser != null ? _formatDate(dbUser.createdAt) : widget.joinedDate;
+        final resolvedJoinedDate = dbUser != null
+            ? _formatDate(dbUser.createdAt)
+            : widget.joinedDate;
         final resolvedAvatarUrl = (dbUser?.profileImageUrl.isNotEmpty ?? false)
             ? dbUser!.profileImageUrl
             : widget.avatarUrl;
@@ -625,8 +629,9 @@ class _AccountScreenState extends State<AccountScreen> {
           stream: authService.streamUserClubs(uid),
           builder: (context, clubsSnap) {
             final dbClubs = (clubsSnap.data as List?) ?? const [];
-            final resolvedClubsCount =
-                clubsSnap.hasData ? dbClubs.length : widget.clubsJoinedCount;
+            final resolvedClubsCount = clubsSnap.hasData
+                ? dbClubs.length
+                : widget.clubsJoinedCount;
 
             return StreamBuilder(
               stream: authService.streamUserMonthlyStats(uid),
@@ -688,9 +693,9 @@ class _AccountScreenState extends State<AccountScreen> {
                                     return ListTile(
                                       contentPadding:
                                           const EdgeInsets.symmetric(
-                                        horizontal: 20,
-                                        vertical: 6,
-                                      ),
+                                            horizontal: 20,
+                                            vertical: 6,
+                                          ),
                                       title: Text(
                                         'Delete account',
                                         style: TextStyle(
@@ -712,9 +717,9 @@ class _AccountScreenState extends State<AccountScreen> {
                                     return ListTile(
                                       contentPadding:
                                           const EdgeInsets.symmetric(
-                                        horizontal: 20,
-                                        vertical: 6,
-                                      ),
+                                            horizontal: 20,
+                                            vertical: 6,
+                                          ),
                                       title: Text(
                                         'Log out',
                                         style: TextStyle(
@@ -743,10 +748,10 @@ class _AccountScreenState extends State<AccountScreen> {
                                       Navigator.of(context).pop();
                                       ScaffoldMessenger.of(context)
                                           .showSnackBar(
-                                        SnackBar(
-                                          content: Text('Opened $label'),
-                                        ),
-                                      );
+                                            SnackBar(
+                                              content: Text('Opened $label'),
+                                            ),
+                                          );
                                     },
                                   );
                                 },
@@ -832,16 +837,15 @@ class _AccountScreenState extends State<AccountScreen> {
                                                   .toggleTheme(val),
                                             ),
                                             PreferenceOptionItem(
-                                              label:
-                                                  'Hide Spoilers by Default',
+                                              label: 'Hide Spoilers by Default',
                                               value: resolvedHideSpoilers,
                                               onChanged: (val) {
                                                 if (uid.isNotEmpty) {
                                                   authService
                                                       .updateSpoilerPreference(
-                                                    uid,
-                                                    val,
-                                                  );
+                                                        uid,
+                                                        val,
+                                                      );
                                                 }
                                                 widget.onHideSpoilersChanged(
                                                   val,
@@ -861,9 +865,17 @@ class _AccountScreenState extends State<AccountScreen> {
                                                 if (uid.isNotEmpty) {
                                                   authService
                                                       .updatePushNotificationsEnabled(
-                                                    uid,
-                                                    val,
-                                                  );
+                                                        uid,
+                                                        val,
+                                                      );
+                                                  context
+                                                      .read<
+                                                        PushNotificationService
+                                                      >()
+                                                      .syncUserRegistration(
+                                                        uid: uid,
+                                                        pushEnabled: val,
+                                                      );
                                                 }
                                               },
                                             ),

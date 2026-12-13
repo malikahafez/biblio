@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
-
 import '../../models/app_models.dart';
 import '../../services/auth_firestore_service.dart';
 import '../../theme/app_theme.dart';
@@ -88,104 +87,245 @@ class SharedTbrScreen extends StatelessWidget {
                       ),
                     ),
                     Expanded(
-                      child:
-                          listSnap.connectionState == ConnectionState.waiting &&
-                              listData == null
-                          ? const Center(child: CircularProgressIndicator())
-                          : listData == null
-                          ? Center(
-                              child: Text(
-                                'Shared TBR list not found or unavailable.',
-                                style: TextStyle(color: colors.textMuted),
-                              ),
-                            )
-                          : ListView.builder(
-                              padding: const EdgeInsets.fromLTRB(
-                                20,
-                                16,
-                                20,
-                                24,
-                              ),
-                              itemCount: booksInList.length + 1,
-                              itemBuilder: (context, index) {
-                                if (index == 0) {
-                                  return Padding(
-                                    padding: const EdgeInsets.only(bottom: 18),
-                                    child: Column(
-                                      children: [
-                                        Text(
-                                          listName,
-                                          textAlign: TextAlign.center,
-                                          style: TextStyle(
-                                            fontSize: 26,
-                                            fontWeight: FontWeight.bold,
-                                            color: colorScheme.primary,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 6),
-                                        Text(
-                                          '${booksInList.length} books in list',
-                                          style: TextStyle(
-                                            fontSize: 13,
-                                            color: colors.textMuted,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  );
-                                }
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          final width = constraints.maxWidth;
+                          final isCompactPhone = width < 380;
+                          final isTablet = width >= 600 && width < 840;
+                          final isWide = width >= 840;
 
-                                final book = booksInList[index - 1];
-                                return BookItemCard(
-                                  title: book.title,
-                                  author: book.author,
-                                  coverUrl: book.coverUrl,
-                                  onTap: () => onOpenBook(book.id),
-                                );
-                              },
+                          final horizontalPadding = isWide
+                              ? 40.0
+                              : isTablet
+                                  ? 36.0
+                                  : isCompactPhone
+                                      ? 16.0
+                                      : 20.0;
+                          final titleFontSize = isWide
+                              ? 28.0
+                              : isCompactPhone
+                                  ? 22.0
+                                  : 26.0;
+
+                          if (listSnap.connectionState ==
+                                  ConnectionState.waiting &&
+                              listData == null) {
+                            return const Center(
+                              child: CircularProgressIndicator(),
+                            );
+                          }
+
+                          if (listData == null) {
+                            return Center(
+                              child: Padding(
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: horizontalPadding,
+                                  vertical: 24,
+                                ),
+                                child: ConstrainedBox(
+                                  constraints:
+                                      const BoxConstraints(maxWidth: 460),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.playlist_remove_outlined,
+                                        size: isCompactPhone ? 36 : 44,
+                                        color: colors.textMuted,
+                                      ),
+                                      const SizedBox(height: 12),
+                                      Text(
+                                        'Shared TBR list not found or unavailable.',
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(
+                                          fontSize: isCompactPhone ? 14 : 15,
+                                          color: colors.textMuted,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            );
+                          }
+
+                          final int rowCount = isWide
+                              ? (booksInList.length / 2).ceil()
+                              : booksInList.length;
+
+                          return ListView.builder(
+                            padding: EdgeInsets.fromLTRB(
+                              horizontalPadding,
+                              isCompactPhone ? 12 : 16,
+                              horizontalPadding,
+                              24,
                             ),
-                    ),
-                    if (currentUid.isNotEmpty && booksInList.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-                        child: OutlinedButton.icon(
-                          onPressed: () async {
-                            final tbrSnap = await authService
-                                .streamUserTbrLists(currentUid)
-                                .first;
-                            final userLists = (tbrSnap as List?) ?? const [];
-                            String targetListId;
-                            if (userLists.isNotEmpty) {
-                              targetListId =
-                                  ((userLists.first as Map)['id'] as String?) ??
-                                  '';
-                            } else {
-                              targetListId = await authService
-                                  .createUserTbrList(
-                                    uid: currentUid,
-                                    name: listName,
-                                  );
-                            }
-                            for (final b in booksInList) {
-                              await authService.addBookToTbrList(
-                                uid: currentUid,
-                                listId: targetListId,
-                                bookId: b.id,
-                              );
-                            }
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                    'Saved ${booksInList.length} books to your TBR list.',
+                            itemCount: rowCount + 1,
+                            itemBuilder: (context, index) {
+                              if (index == 0) {
+                                return Center(
+                                  child: ConstrainedBox(
+                                    constraints: BoxConstraints(
+                                      maxWidth: isWide ? 1080 : 680,
+                                    ),
+                                    child: Padding(
+                                      padding: EdgeInsets.only(
+                                        bottom: isCompactPhone ? 14 : 18,
+                                      ),
+                                      child: Column(
+                                        children: [
+                                          Text(
+                                            listName,
+                                            textAlign: TextAlign.center,
+                                            style: TextStyle(
+                                              fontSize: titleFontSize,
+                                              fontWeight: FontWeight.bold,
+                                              color: colorScheme.primary,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 6),
+                                          Text(
+                                            '${booksInList.length} ${booksInList.length == 1 ? 'book' : 'books'} in list',
+                                            style: TextStyle(
+                                              fontSize: 13,
+                                              color: colors.textMuted,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              }
+
+                              if (!isWide) {
+                                final book = booksInList[index - 1];
+                                return Center(
+                                  child: ConstrainedBox(
+                                    constraints:
+                                        const BoxConstraints(maxWidth: 680),
+                                    child: BookItemCard(
+                                      title: book.title,
+                                      author: book.author,
+                                      coverUrl: book.coverUrl,
+                                      onTap: () => onOpenBook(book.id),
+                                    ),
+                                  ),
+                                );
+                              }
+
+                              final leftIdx = (index - 1) * 2;
+                              final rightIdx = leftIdx + 1;
+                              final leftBook = booksInList[leftIdx];
+                              final rightBook = rightIdx < booksInList.length
+                                  ? booksInList[rightIdx]
+                                  : null;
+
+                              return Center(
+                                child: ConstrainedBox(
+                                  constraints:
+                                      const BoxConstraints(maxWidth: 1080),
+                                  child: Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Expanded(
+                                        child: BookItemCard(
+                                          title: leftBook.title,
+                                          author: leftBook.author,
+                                          coverUrl: leftBook.coverUrl,
+                                          onTap: () => onOpenBook(leftBook.id),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 24),
+                                      Expanded(
+                                        child: rightBook != null
+                                            ? BookItemCard(
+                                                title: rightBook.title,
+                                                author: rightBook.author,
+                                                coverUrl: rightBook.coverUrl,
+                                                onTap: () =>
+                                                    onOpenBook(rightBook.id),
+                                              )
+                                            : const SizedBox.shrink(),
+                                      ),
+                                    ],
                                   ),
                                 ),
                               );
-                            }
-                          },
-                          icon: const Icon(Icons.bookmark_add_outlined),
-                          label: const Text('Save All to My TBR'),
-                        ),
+                            },
+                          );
+                        },
+                      ),
+                    ),
+                    if (currentUid.isNotEmpty && booksInList.isNotEmpty)
+                      LayoutBuilder(
+                        builder: (context, constraints) {
+                          final isCompactPhone = constraints.maxWidth < 380;
+                          final isWide = constraints.maxWidth >= 600;
+                          return Padding(
+                            padding: EdgeInsets.fromLTRB(
+                              isCompactPhone ? 16 : 20,
+                              0,
+                              isCompactPhone ? 16 : 20,
+                              16,
+                            ),
+                            child: Center(
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxWidth: isWide ? 420 : double.infinity,
+                                ),
+                                child: SizedBox(
+                                  width: double.infinity,
+                                  height: 44,
+                                  child: OutlinedButton.icon(
+                                    onPressed: () async {
+                                      final tbrSnap = await authService
+                                          .streamUserTbrLists(currentUid)
+                                          .first;
+                                      final userLists =
+                                          (tbrSnap as List?) ?? const [];
+                                      String targetListId;
+                                      if (userLists.isNotEmpty) {
+                                        targetListId =
+                                            ((userLists.first as Map)['id']
+                                                    as String?) ??
+                                                '';
+                                      } else {
+                                        targetListId =
+                                            await authService.createUserTbrList(
+                                          uid: currentUid,
+                                          name: listName,
+                                        );
+                                      }
+                                      for (final b in booksInList) {
+                                        await authService.addBookToTbrList(
+                                          uid: currentUid,
+                                          listId: targetListId,
+                                          bookId: b.id,
+                                        );
+                                      }
+                                      if (context.mounted) {
+                                        ScaffoldMessenger.of(context)
+                                            .showSnackBar(
+                                          SnackBar(
+                                            content: Text(
+                                              'Saved ${booksInList.length} books to your TBR list.',
+                                            ),
+                                          ),
+                                        );
+                                      }
+                                    },
+                                    icon: const Icon(
+                                      Icons.bookmark_add_outlined,
+                                    ),
+                                    label: const Text('Save All to My TBR'),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          );
+                        },
                       ),
                   ],
                 ),

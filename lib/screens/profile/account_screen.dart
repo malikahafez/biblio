@@ -62,6 +62,66 @@ class _AccountScreenState extends State<AccountScreen> {
     return '$day/$month/${date.year}';
   }
 
+  List<MonthlyIssuePoint> _buildResolvedMonthlyStats({
+    required bool hasFirestoreData,
+    required List rawStats,
+  }) {
+    const monthNames = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    final now = DateTime.now();
+    final Map<String, int> countsByLabel = {};
+    final List<String> orderedLabels = [];
+    for (int i = 5; i >= 0; i--) {
+      final dt = DateTime(now.year, now.month - i, 1);
+      final label = monthNames[dt.month - 1];
+      orderedLabels.add(label);
+      countsByLabel[label] = 0;
+    }
+
+    if (hasFirestoreData && rawStats.isNotEmpty) {
+      for (final item in rawStats) {
+        final m = item as Map;
+        final label = ((m['label'] as String?) ?? '').trim();
+        final issuesRead = (m['issuesRead'] as num?)?.toInt() ?? 0;
+        if (label.isEmpty) continue;
+        if (countsByLabel.containsKey(label)) {
+          countsByLabel[label] = issuesRead;
+        } else {
+          orderedLabels.add(label);
+          countsByLabel[label] = issuesRead;
+        }
+      }
+    } else if (!hasFirestoreData && widget.monthlyStats.isNotEmpty) {
+      for (final point in widget.monthlyStats) {
+        final p = point as MonthlyIssuePoint;
+        if (countsByLabel.containsKey(p.label)) {
+          countsByLabel[p.label] = p.issuesRead;
+        }
+      }
+    }
+
+    return orderedLabels
+        .map(
+          (label) => MonthlyIssuePoint(
+            label: label,
+            issuesRead: countsByLabel[label] ?? 0,
+          ),
+        )
+        .toList();
+  }
+
   Future<bool> _isUsernameTakenByOther(
     String candidate,
     String currentUsername,
@@ -594,68 +654,6 @@ class _AccountScreenState extends State<AccountScreen> {
     }
   }
 
-  List<MonthlyIssuePoint> _buildResolvedMonthlyStats({
-    required bool hasFirestoreData,
-    required List rawStats,
-  }) {
-    const monthNames = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
-    ];
-
-    // Seed the last 6 calendar months with 0 so the chart always has axes & bars
-    final now = DateTime.now();
-    final Map<String, int> countsByLabel = {};
-    final List<String> orderedLabels = [];
-    for (int i = 5; i >= 0; i--) {
-      final dt = DateTime(now.year, now.month - i, 1);
-      final label = monthNames[dt.month - 1];
-      orderedLabels.add(label);
-      countsByLabel[label] = 0;
-    }
-
-    if (hasFirestoreData && rawStats.isNotEmpty) {
-      for (final item in rawStats) {
-        final m = item as Map;
-        final label = ((m['label'] as String?) ?? '').trim();
-        final issuesRead = (m['issuesRead'] as num?)?.toInt() ?? 0;
-        if (label.isEmpty) continue;
-        if (countsByLabel.containsKey(label)) {
-          countsByLabel[label] = issuesRead;
-        } else {
-          orderedLabels.add(label);
-          countsByLabel[label] = issuesRead;
-        }
-      }
-    } else if (!hasFirestoreData && widget.monthlyStats.isNotEmpty) {
-      for (final point in widget.monthlyStats) {
-        final p = point as MonthlyIssuePoint;
-        if (countsByLabel.containsKey(p.label)) {
-          countsByLabel[p.label] = p.issuesRead;
-        }
-      }
-    }
-
-    return orderedLabels
-        .map(
-          (label) => MonthlyIssuePoint(
-            label: label,
-            issuesRead: countsByLabel[label] ?? 0,
-          ),
-        )
-        .toList();
-  }
-
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -740,7 +738,7 @@ class _AccountScreenState extends State<AccountScreen> {
                           child: Column(
                             children: [
                               Container(
-                                height: 52,
+                                height: 48,
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 12,
                                 ),
@@ -768,7 +766,7 @@ class _AccountScreenState extends State<AccountScreen> {
                                         contentPadding:
                                             const EdgeInsets.symmetric(
                                               horizontal: 20,
-                                              vertical: 6,
+                                              vertical: 4,
                                             ),
                                         title: Text(
                                           'Delete account',
@@ -792,7 +790,7 @@ class _AccountScreenState extends State<AccountScreen> {
                                         contentPadding:
                                             const EdgeInsets.symmetric(
                                               horizontal: 20,
-                                              vertical: 6,
+                                              vertical: 4,
                                             ),
                                         title: Text(
                                           'Log out',
@@ -810,7 +808,7 @@ class _AccountScreenState extends State<AccountScreen> {
                                       contentPadding:
                                           const EdgeInsets.symmetric(
                                             horizontal: 20,
-                                            vertical: 6,
+                                            vertical: 4,
                                           ),
                                       title: Text(
                                         label,
@@ -837,185 +835,191 @@ class _AccountScreenState extends State<AccountScreen> {
                         ),
                       ),
                       body: SafeArea(
-                        child: Column(
-                          children: [
-                            Container(
-                              height: 52,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                              ),
-                              color: colors.topBarBackground,
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.end,
-                                children: [
-                                  IconButton(
-                                    icon: Icon(
-                                      Icons.menu,
-                                      size: 28,
-                                      color: colorScheme.onSurface,
-                                    ),
-                                    onPressed: () => _scaffoldKey.currentState
-                                        ?.openEndDrawer(),
+                        child: LayoutBuilder(
+                          builder: (context, constraints) {
+                            final width = constraints.maxWidth;
+                            final height = constraints.maxHeight;
+
+                            final isCompactPhone = width < 380;
+                            final isTablet = width >= 600 && width < 840;
+                            final isWide = width >= 840;
+                            final isShortViewport = height < 520;
+
+                            final horizontalPadding = isWide
+                                ? 40.0
+                                : isTablet
+                                ? 36.0
+                                : isCompactPhone
+                                ? 16.0
+                                : 24.0;
+                            final verticalPadding =
+                                isShortViewport || isCompactPhone ? 12.0 : 20.0;
+                            final headingFontSize = isShortViewport
+                                ? 21.0
+                                : isWide
+                                ? 28.0
+                                : isCompactPhone
+                                ? 22.0
+                                : 26.0;
+                            final sectionGap = isShortViewport || isCompactPhone
+                                ? 16.0
+                                : 24.0;
+
+                            final accountColumn = Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  'Account',
+                                  style: TextStyle(
+                                    fontSize: isShortViewport
+                                        ? 22.0
+                                        : isWide
+                                        ? 30.0
+                                        : isCompactPhone
+                                        ? 24.0
+                                        : 28.0,
+                                    fontWeight: FontWeight.bold,
+                                    color: colorScheme.primary,
                                   ),
-                                ],
-                              ),
-                            ),
-                            Expanded(
-                              child: LayoutBuilder(
-                                builder: (context, constraints) {
-                                  final width = constraints.maxWidth;
-                                  final isCompactPhone = width < 380;
-                                  final isTablet = width >= 600 && width < 840;
-                                  final isWide = width >= 840;
+                                ),
+                                SizedBox(
+                                  height: isShortViewport || isCompactPhone
+                                      ? 12
+                                      : 18,
+                                ),
+                                LibraryCardWidget(
+                                  username: resolvedUsername,
+                                  fullName: resolvedFullName,
+                                  joinedDate: resolvedJoinedDate,
+                                  avatarUrl: resolvedAvatarUrl,
+                                  clubsJoinedCount: resolvedClubsCount,
+                                  badgeNames: resolvedBadges,
+                                  onEditTap: () => _openEditProfileModal(
+                                    currentUsername: resolvedUsername,
+                                    currentEmail: resolvedEmail,
+                                    currentAvatarUrl: resolvedAvatarUrl,
+                                  ),
+                                ),
+                              ],
+                            );
 
-                                  final horizontalPadding = isWide
-                                      ? 40.0
-                                      : isTablet
-                                      ? 36.0
-                                      : isCompactPhone
-                                      ? 16.0
-                                      : 24.0;
-                                  final verticalPadding = isCompactPhone
-                                      ? 14.0
-                                      : 20.0;
-                                  final headingFontSize = isWide
-                                      ? 28.0
-                                      : isCompactPhone
-                                      ? 22.0
-                                      : 26.0;
-                                  final sectionGap = isCompactPhone
-                                      ? 18.0
-                                      : 24.0;
-
-                                  final accountColumn = Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Text(
-                                        'Account',
-                                        style: TextStyle(
-                                          fontSize: isWide
-                                              ? 30.0
-                                              : isCompactPhone
-                                              ? 24.0
-                                              : 28.0,
-                                          fontWeight: FontWeight.bold,
-                                          color: colorScheme.primary,
+                            final preferencesAndStatsColumn = Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  'Preferences',
+                                  style: TextStyle(
+                                    fontSize: headingFontSize,
+                                    fontWeight: FontWeight.bold,
+                                    color: colorScheme.primary,
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+                                CollapsiblePreferencesCard(
+                                  groups: [
+                                    PreferenceGroupSection(
+                                      title: 'Appearance & Spoilers',
+                                      initiallyExpanded: true,
+                                      options: [
+                                        PreferenceOptionItem(
+                                          label: 'Dark Mode',
+                                          value: themeProvider.isDarkMode,
+                                          onChanged: (val) =>
+                                              themeProvider.toggleTheme(val),
                                         ),
-                                      ),
-                                      SizedBox(
-                                        height: isCompactPhone ? 14 : 18,
-                                      ),
-                                      LibraryCardWidget(
-                                        username: resolvedUsername,
-                                        fullName: resolvedFullName,
-                                        joinedDate: resolvedJoinedDate,
-                                        avatarUrl: resolvedAvatarUrl,
-                                        clubsJoinedCount: resolvedClubsCount,
-                                        badgeNames: resolvedBadges,
-                                        onEditTap: () => _openEditProfileModal(
-                                          currentUsername: resolvedUsername,
-                                          currentEmail: resolvedEmail,
-                                          currentAvatarUrl: resolvedAvatarUrl,
-                                        ),
-                                      ),
-                                    ],
-                                  );
-
-                                  final preferencesAndStatsColumn = Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Text(
-                                        'Preferences',
-                                        style: TextStyle(
-                                          fontSize: headingFontSize,
-                                          fontWeight: FontWeight.bold,
-                                          color: colorScheme.primary,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 14),
-                                      CollapsiblePreferencesCard(
-                                        groups: [
-                                          PreferenceGroupSection(
-                                            title: 'Appearance & Spoilers',
-                                            initiallyExpanded: true,
-                                            options: [
-                                              PreferenceOptionItem(
-                                                label: 'Dark Mode',
-                                                value: themeProvider.isDarkMode,
-                                                onChanged: (val) =>
-                                                    themeProvider.toggleTheme(
-                                                      val,
-                                                    ),
-                                              ),
-                                              PreferenceOptionItem(
-                                                label:
-                                                    'Hide Spoilers by Default',
-                                                value: resolvedHideSpoilers,
-                                                onChanged: (val) {
-                                                  if (uid.isNotEmpty) {
-                                                    authService
-                                                        .updateSpoilerPreference(
-                                                          uid,
-                                                          val,
-                                                        );
-                                                  }
-                                                  widget.onHideSpoilersChanged(
+                                        PreferenceOptionItem(
+                                          label: 'Hide Spoilers by Default',
+                                          value: resolvedHideSpoilers,
+                                          onChanged: (val) {
+                                            if (uid.isNotEmpty) {
+                                              authService
+                                                  .updateSpoilerPreference(
+                                                    uid,
                                                     val,
                                                   );
-                                                },
-                                              ),
-                                            ],
-                                          ),
-                                          PreferenceGroupSection(
-                                            title: 'Notifications',
-                                            initiallyExpanded: false,
-                                            options: [
-                                              PreferenceOptionItem(
-                                                label: 'Push Notifications',
-                                                value: pushEnabled,
-                                                onChanged: (val) {
-                                                  if (uid.isNotEmpty) {
-                                                    authService
-                                                        .updatePushNotificationsEnabled(
-                                                          uid,
-                                                          val,
-                                                        );
-                                                    context
-                                                        .read<
-                                                          PushNotificationService
-                                                        >()
-                                                        .syncUserRegistration(
-                                                          uid: uid,
-                                                          pushEnabled: val,
-                                                        );
-                                                  }
-                                                },
-                                              ),
-                                            ],
-                                          ),
-                                        ],
-                                      ),
-                                      SizedBox(height: sectionGap),
-                                      Text(
-                                        'Statistics',
-                                        style: TextStyle(
-                                          fontSize: headingFontSize,
-                                          fontWeight: FontWeight.bold,
-                                          color: colorScheme.primary,
+                                            }
+                                            widget.onHideSpoilersChanged(val);
+                                          },
                                         ),
-                                      ),
-                                      const SizedBox(height: 16),
-                                      MonthlyIssuesChart(
-                                        points: resolvedMonthlyStats.cast(),
-                                      ),
-                                    ],
-                                  );
-
-                                  return SingleChildScrollView(
-                                    padding: EdgeInsets.symmetric(
-                                      horizontal: horizontalPadding,
-                                      vertical: verticalPadding,
+                                      ],
                                     ),
+                                    PreferenceGroupSection(
+                                      title: 'Notifications',
+                                      initiallyExpanded: false,
+                                      options: [
+                                        PreferenceOptionItem(
+                                          label: 'Push Notifications',
+                                          value: pushEnabled,
+                                          onChanged: (val) {
+                                            if (uid.isNotEmpty) {
+                                              authService
+                                                  .updatePushNotificationsEnabled(
+                                                    uid,
+                                                    val,
+                                                  );
+                                              context
+                                                  .read<
+                                                    PushNotificationService
+                                                  >()
+                                                  .syncUserRegistration(
+                                                    uid: uid,
+                                                    pushEnabled: val,
+                                                  );
+                                            }
+                                          },
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                                SizedBox(height: sectionGap),
+                                Text(
+                                  'Statistics',
+                                  style: TextStyle(
+                                    fontSize: headingFontSize,
+                                    fontWeight: FontWeight.bold,
+                                    color: colorScheme.primary,
+                                  ),
+                                ),
+                                const SizedBox(height: 14),
+                                MonthlyIssuesChart(
+                                  points: resolvedMonthlyStats,
+                                ),
+                              ],
+                            );
+
+                            return CustomScrollView(
+                              slivers: [
+                                SliverToBoxAdapter(
+                                  child: Container(
+                                    height: isShortViewport ? 44 : 52,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                    ),
+                                    color: colors.topBarBackground,
+                                    child: Row(
+                                      mainAxisAlignment: MainAxisAlignment.end,
+                                      children: [
+                                        IconButton(
+                                          icon: Icon(
+                                            Icons.menu,
+                                            size: 28,
+                                            color: colorScheme.onSurface,
+                                          ),
+                                          onPressed: () => _scaffoldKey
+                                              .currentState
+                                              ?.openEndDrawer(),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                SliverPadding(
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: horizontalPadding,
+                                    vertical: verticalPadding,
+                                  ),
+                                  sliver: SliverToBoxAdapter(
                                     child: Center(
                                       child: isWide
                                           ? ConstrainedBox(
@@ -1053,11 +1057,11 @@ class _AccountScreenState extends State<AccountScreen> {
                                               ),
                                             ),
                                     ),
-                                  );
-                                },
-                              ),
-                            ),
-                          ],
+                                  ),
+                                ),
+                              ],
+                            );
+                          },
                         ),
                       ),
                     );

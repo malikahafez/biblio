@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+
 import '../../models/app_models.dart';
 import '../../services/auth_firestore_service.dart';
 import '../../theme/app_theme.dart';
@@ -200,8 +201,8 @@ class _ExploreScreenState extends State<ExploreScreen> {
       if (collectionTitle == 'Popular Book Clubs') {
         sortedClubs.sort(
           (a, b) => (b as BookClubModel).memberIds.length.compareTo(
-                (a as BookClubModel).memberIds.length,
-              ),
+            (a as BookClubModel).memberIds.length,
+          ),
         );
         return sortedClubs.map((item) {
           final c = item as BookClubModel;
@@ -214,8 +215,8 @@ class _ExploreScreenState extends State<ExploreScreen> {
       } else if (collectionTitle == 'New Book Clubs') {
         sortedClubs.sort(
           (a, b) => (b as BookClubModel).createdAt.compareTo(
-                (a as BookClubModel).createdAt,
-              ),
+            (a as BookClubModel).createdAt,
+          ),
         );
         return sortedClubs.map((item) {
           final c = item as BookClubModel;
@@ -227,7 +228,8 @@ class _ExploreScreenState extends State<ExploreScreen> {
         }).toList();
       } else if (collectionTitle == 'All Book Clubs') {
         sortedClubs.sort(
-          (a, b) => (a as BookClubModel).name.compareTo((b as BookClubModel).name),
+          (a, b) =>
+              (a as BookClubModel).name.compareTo((b as BookClubModel).name),
         );
         return sortedClubs.map((item) {
           final c = item as BookClubModel;
@@ -268,7 +270,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
 
     if (items.isEmpty) {
       return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 40),
+        padding: const EdgeInsets.symmetric(vertical: 32),
         child: Center(
           child: Text(
             'No matching items found.',
@@ -384,13 +386,14 @@ class _ExploreScreenState extends State<ExploreScreen> {
           builder: (context, clubsSnap) {
             final allClubs = (clubsSnap.data as List?) ?? const [];
 
-            // Trending serials sorted by ratingCount / rating
             final rankedBooks = List.from(allBooks)
               ..sort((a, b) {
                 final ba = a as BookModel;
                 final bb = b as BookModel;
                 final countCmp = bb.ratingCount.compareTo(ba.ratingCount);
-                return countCmp != 0 ? countCmp : bb.rating.compareTo(ba.rating);
+                return countCmp != 0
+                    ? countCmp
+                    : bb.rating.compareTo(ba.rating);
               });
             final trendingSerials = rankedBooks.take(6).map((item) {
               final b = item as BookModel;
@@ -401,12 +404,11 @@ class _ExploreScreenState extends State<ExploreScreen> {
               );
             }).toList();
 
-            // Trending book clubs sorted by member count
             final rankedClubs = List.from(allClubs)
               ..sort(
                 (a, b) => (b as BookClubModel).memberIds.length.compareTo(
-                      (a as BookClubModel).memberIds.length,
-                    ),
+                  (a as BookClubModel).memberIds.length,
+                ),
               );
             final trendingClubs = rankedClubs.take(6).map((item) {
               final c = item as BookClubModel;
@@ -417,7 +419,6 @@ class _ExploreScreenState extends State<ExploreScreen> {
               );
             }).toList();
 
-            // Build items for either active search query or selected collection/genre
             final String resultsHeading;
             final List resultsItems;
             final bool resultsAreClubs;
@@ -501,154 +502,227 @@ class _ExploreScreenState extends State<ExploreScreen> {
               },
               child: Scaffold(
                 body: SafeArea(
-                  child: Column(
-                    children: [
-                      if (isShowingResultsPage)
-                        PageTopBar(
-                          showBackButton: true,
-                          onBackPressed: _clearResultsView,
-                        )
-                      else
-                        Container(height: 52, color: colors.topBarBackground),
-                      DiscoveryTabSwitcher(
-                        selectedIndex: _selectedTab,
-                        onChanged: (idx) => setState(() {
-                          _selectedTab = idx;
-                          _searchController.clear();
-                          _searchQuery = '';
-                          _activeCollectionTitle = null;
-                        }),
-                      ),
-                      Expanded(
-                        child: LayoutBuilder(
-                          builder: (context, constraints) {
-                            final width = constraints.maxWidth;
-                            final isCompactPhone = width < 380;
-                            final isTablet = width >= 600 && width < 840;
-                            final isWide = width >= 840;
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final width = constraints.maxWidth;
+                      final height = constraints.maxHeight;
 
-                            final horizontalPadding = isWide
-                                ? 40.0
-                                : isTablet
-                                    ? 36.0
-                                    : isCompactPhone
-                                        ? 16.0
-                                        : 24.0;
-                            final verticalPadding =
-                                isCompactPhone ? 14.0 : 20.0;
-                            final titleFontSize = isWide
-                                ? 28.0
-                                : isCompactPhone
-                                    ? 22.0
-                                    : 26.0;
-                            final resultsTitleFontSize =
-                                isCompactPhone ? 20.0 : 24.0;
-                            final contentWidth =
-                                (width - (horizontalPadding * 2))
-                                    .clamp(0.0, 1120.0);
+                      final isCompactPhone = width < 380;
+                      final isTablet = width >= 600 && width < 840;
+                      final isWide = width >= 840;
+                      final isShortViewport = height < 520;
 
-                            final quickActionsCard = Container(
-                              decoration: BoxDecoration(
-                                color: colors.surfaceCard,
-                                borderRadius: BorderRadius.circular(10),
+                      final horizontalPadding = isWide
+                          ? 40.0
+                          : isTablet
+                          ? 36.0
+                          : isCompactPhone
+                          ? 16.0
+                          : 24.0;
+                      final verticalPadding = isShortViewport || isCompactPhone
+                          ? 12.0
+                          : 18.0;
+                      final titleFontSize = isShortViewport
+                          ? 20.0
+                          : isWide
+                          ? 28.0
+                          : isCompactPhone
+                          ? 22.0
+                          : 26.0;
+                      final resultsTitleFontSize = isShortViewport
+                          ? 19.0
+                          : isCompactPhone
+                          ? 20.0
+                          : 24.0;
+                      final contentWidth = (width - (horizontalPadding * 2))
+                          .clamp(0.0, 1120.0);
+
+                      final quickActionsCard = Container(
+                        decoration: BoxDecoration(
+                          color: colors.surfaceCard,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Column(
+                          children: isSerialsTab
+                              ? [
+                                  DiscoveryActionTile(
+                                    icon: Icons.star_border_rounded,
+                                    title: 'Popular books',
+                                    showDivider: true,
+                                    onTap: () =>
+                                        openCollection('Popular Books', false),
+                                  ),
+                                  DiscoveryActionTile(
+                                    icon: Icons.library_books_outlined,
+                                    title: 'All books',
+                                    showDivider: true,
+                                    onTap: () =>
+                                        openCollection('All Books', false),
+                                  ),
+                                  DiscoveryActionTile(
+                                    icon: _isImportingEpub
+                                        ? Icons.hourglass_top_rounded
+                                        : Icons.add,
+                                    title: _isImportingEpub
+                                        ? 'Importing EPUB...'
+                                        : 'Add your book',
+                                    onTap: () => _onImportCustomEpubPressed(
+                                      uid: uid,
+                                      isPremiumUser: widget.isPremiumUser,
+                                    ),
+                                  ),
+                                ]
+                              : [
+                                  DiscoveryActionTile(
+                                    icon: Icons.star_border_rounded,
+                                    title: 'Popular book clubs',
+                                    showDivider: true,
+                                    onTap: () => openCollection(
+                                      'Popular Book Clubs',
+                                      true,
+                                    ),
+                                  ),
+                                  DiscoveryActionTile(
+                                    icon: Icons.add,
+                                    title: 'New book clubs',
+                                    showDivider: true,
+                                    onTap: () =>
+                                        openCollection('New Book Clubs', true),
+                                  ),
+                                  DiscoveryActionTile(
+                                    icon: Icons.groups_outlined,
+                                    title: 'All book clubs',
+                                    onTap: () =>
+                                        openCollection('All Book Clubs', true),
+                                  ),
+                                ],
+                        ),
+                      );
+
+                      final trendingSection = TrendingStripSection(
+                        label: 'trending',
+                        items: isSerialsTab
+                            ? trendingSerials.cast()
+                            : trendingClubs.cast(),
+                        onItemTap: (item) {
+                          if (isSerialsTab) {
+                            widget.onOpenBook(item.id);
+                          } else {
+                            widget.onOpenClubPreview(item.id);
+                          }
+                        },
+                      );
+
+                      final genreSection = GenreGridSection(
+                        sectionTitle: isSerialsTab ? 'genres' : 'categories',
+                        genres: genres.cast(),
+                        onGenreTap: (genre) =>
+                            openCollection(genre.name, !isSerialsTab),
+                      );
+
+                      Widget buildSearchRow({
+                        required String headingText,
+                        required double headingSize,
+                        required ValueChanged<String> onSearchChanged,
+                      }) {
+                        if (isShortViewport) {
+                          return Row(
+                            children: [
+                              Flexible(
+                                flex: 4,
+                                child: Text(
+                                  headingText,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: headingSize,
+                                    fontWeight: FontWeight.bold,
+                                    color: colorScheme.primary,
+                                  ),
+                                ),
                               ),
-                              child: Column(
-                                children: isSerialsTab
-                                    ? [
-                                        DiscoveryActionTile(
-                                          icon: Icons.star_border_rounded,
-                                          title: 'Popular books',
-                                          showDivider: true,
-                                          onTap: () => openCollection(
-                                            'Popular Books',
-                                            false,
-                                          ),
-                                        ),
-                                        DiscoveryActionTile(
-                                          icon: Icons.library_books_outlined,
-                                          title: 'All books',
-                                          showDivider: true,
-                                          onTap: () => openCollection(
-                                            'All Books',
-                                            false,
-                                          ),
-                                        ),
-                                        DiscoveryActionTile(
-                                          icon: _isImportingEpub
-                                              ? Icons.hourglass_top_rounded
-                                              : Icons.add,
-                                          title: _isImportingEpub
-                                              ? 'Importing EPUB...'
-                                              : 'Add your book',
-                                          onTap: () =>
-                                              _onImportCustomEpubPressed(
-                                            uid: uid,
-                                            isPremiumUser: widget.isPremiumUser,
-                                          ),
-                                        ),
-                                      ]
-                                    : [
-                                        DiscoveryActionTile(
-                                          icon: Icons.star_border_rounded,
-                                          title: 'Popular book clubs',
-                                          showDivider: true,
-                                          onTap: () => openCollection(
-                                            'Popular Book Clubs',
-                                            true,
-                                          ),
-                                        ),
-                                        DiscoveryActionTile(
-                                          icon: Icons.add,
-                                          title: 'New book clubs',
-                                          showDivider: true,
-                                          onTap: () => openCollection(
-                                            'New Book Clubs',
-                                            true,
-                                          ),
-                                        ),
-                                        DiscoveryActionTile(
-                                          icon: Icons.groups_outlined,
-                                          title: 'All book clubs',
-                                          onTap: () => openCollection(
-                                            'All Book Clubs',
-                                            true,
-                                          ),
-                                        ),
-                                      ],
+                              const SizedBox(width: 14),
+                              Expanded(
+                                flex: 6,
+                                child: DiscoverySearchBar(
+                                  controller: _searchController,
+                                  hintText: isSerialsTab
+                                      ? 'Search by title or author'
+                                      : 'Search book clubs by name',
+                                  onChanged: onSearchChanged,
+                                ),
                               ),
-                            );
+                            ],
+                          );
+                        }
 
-                            final trendingSection = TrendingStripSection(
-                              label: 'trending',
-                              items: isSerialsTab
-                                  ? trendingSerials.cast()
-                                  : trendingClubs.cast(),
-                              onItemTap: (item) {
-                                if (isSerialsTab) {
-                                  widget.onOpenBook(item.id);
-                                } else {
-                                  widget.onOpenClubPreview(item.id);
-                                }
-                              },
-                            );
-
-                            final genreSection = GenreGridSection(
-                              sectionTitle:
-                                  isSerialsTab ? 'genres' : 'categories',
-                              genres: genres.cast(),
-                              onGenreTap: (genre) => openCollection(
-                                genre.name,
-                                !isSerialsTab,
+                        return Column(
+                          children: [
+                            Text(
+                              headingText,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: headingSize,
+                                fontWeight: FontWeight.bold,
+                                color: colorScheme.primary,
                               ),
-                            );
-
-                            return SingleChildScrollView(
-                              keyboardDismissBehavior:
-                                  ScrollViewKeyboardDismissBehavior.onDrag,
-                              padding: EdgeInsets.symmetric(
-                                horizontal: horizontalPadding,
-                                vertical: verticalPadding,
+                            ),
+                            SizedBox(height: isCompactPhone ? 12 : 16),
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 680),
+                              child: DiscoverySearchBar(
+                                controller: _searchController,
+                                hintText: isSerialsTab
+                                    ? 'Search by title or author'
+                                    : 'Search book clubs by name',
+                                onChanged: onSearchChanged,
                               ),
+                            ),
+                          ],
+                        );
+                      }
+
+                      return CustomScrollView(
+                        keyboardDismissBehavior:
+                            ScrollViewKeyboardDismissBehavior.onDrag,
+                        slivers: [
+                          if (isShowingResultsPage)
+                            SliverToBoxAdapter(
+                              child: PageTopBar(
+                                showBackButton: true,
+                                onBackPressed: _clearResultsView,
+                              ),
+                            )
+                          else if (!isShortViewport)
+                            SliverToBoxAdapter(
+                              child: Container(
+                                height: 52,
+                                color: colors.topBarBackground,
+                              ),
+                            ),
+
+                          SliverPersistentHeader(
+                            pinned: true,
+                            delegate: _ExplorePinnedHeaderDelegate(
+                              backgroundColor: colorScheme.surface,
+                              child: DiscoveryTabSwitcher(
+                                selectedIndex: _selectedTab,
+                                onChanged: (idx) => setState(() {
+                                  _selectedTab = idx;
+                                  _searchController.clear();
+                                  _searchQuery = '';
+                                  _activeCollectionTitle = null;
+                                }),
+                              ),
+                            ),
+                          ),
+
+                          SliverPadding(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: horizontalPadding,
+                              vertical: verticalPadding,
+                            ),
+                            sliver: SliverToBoxAdapter(
                               child: Center(
                                 child: isShowingResultsPage
                                     ? ConstrainedBox(
@@ -659,29 +733,11 @@ class _ExploreScreenState extends State<ExploreScreen> {
                                           crossAxisAlignment:
                                               CrossAxisAlignment.stretch,
                                           children: [
-                                            Text(
-                                              resultsHeading,
-                                              textAlign: TextAlign.center,
-                                              style: TextStyle(
-                                                fontSize: resultsTitleFontSize,
-                                                fontWeight: FontWeight.bold,
-                                                color: colorScheme.primary,
-                                              ),
-                                            ),
-                                            const SizedBox(height: 18),
-                                            Center(
-                                              child: ConstrainedBox(
-                                                constraints:
-                                                    const BoxConstraints(
-                                                  maxWidth: 680,
-                                                ),
-                                                child: DiscoverySearchBar(
-                                                  controller: _searchController,
-                                                  hintText: isSerialsTab
-                                                      ? 'Search by title or author'
-                                                      : 'Search book clubs by name',
-                                                  onChanged: (value) =>
-                                                      setState(() {
+                                            buildSearchRow(
+                                              headingText: resultsHeading,
+                                              headingSize: resultsTitleFontSize,
+                                              onSearchChanged: (value) =>
+                                                  setState(() {
                                                     _searchQuery = value.trim();
                                                     if (_searchQuery
                                                         .isNotEmpty) {
@@ -689,10 +745,10 @@ class _ExploreScreenState extends State<ExploreScreen> {
                                                           null;
                                                     }
                                                   }),
-                                                ),
-                                              ),
                                             ),
-                                            const SizedBox(height: 20),
+                                            SizedBox(
+                                              height: isShortViewport ? 14 : 20,
+                                            ),
                                             _buildTrendingStyleGrid(
                                               context: context,
                                               items: resultsItems,
@@ -703,134 +759,97 @@ class _ExploreScreenState extends State<ExploreScreen> {
                                         ),
                                       )
                                     : isWide
-                                        ? ConstrainedBox(
-                                            constraints: const BoxConstraints(
-                                              maxWidth: 1120,
+                                    ? ConstrainedBox(
+                                        constraints: const BoxConstraints(
+                                          maxWidth: 1120,
+                                        ),
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.stretch,
+                                          children: [
+                                            buildSearchRow(
+                                              headingText: isSerialsTab
+                                                  ? 'Discover Serials'
+                                                  : 'Discover Book Clubs',
+                                              headingSize: titleFontSize,
+                                              onSearchChanged: (value) =>
+                                                  setState(
+                                                    () => _searchQuery = value
+                                                        .trim(),
+                                                  ),
                                             ),
-                                            child: Column(
+                                            SizedBox(
+                                              height: isShortViewport ? 16 : 22,
+                                            ),
+                                            Row(
                                               crossAxisAlignment:
-                                                  CrossAxisAlignment.stretch,
+                                                  CrossAxisAlignment.start,
                                               children: [
-                                                Text(
-                                                  isSerialsTab
-                                                      ? 'Discover Serials'
-                                                      : 'Discover Book Clubs',
-                                                  textAlign: TextAlign.center,
-                                                  style: TextStyle(
-                                                    fontSize: titleFontSize,
-                                                    fontWeight: FontWeight.bold,
-                                                    color: colorScheme.primary,
+                                                Expanded(
+                                                  flex: 5,
+                                                  child: Column(
+                                                    crossAxisAlignment:
+                                                        CrossAxisAlignment
+                                                            .stretch,
+                                                    children: [
+                                                      trendingSection,
+                                                      const SizedBox(
+                                                        height: 16,
+                                                      ),
+                                                      quickActionsCard,
+                                                    ],
                                                   ),
                                                 ),
-                                                const SizedBox(height: 18),
-                                                Center(
-                                                  child: ConstrainedBox(
-                                                    constraints:
-                                                        const BoxConstraints(
-                                                      maxWidth: 680,
-                                                    ),
-                                                    child: DiscoverySearchBar(
-                                                      controller:
-                                                          _searchController,
-                                                      hintText: isSerialsTab
-                                                          ? 'Search by title or author'
-                                                          : 'Search book clubs by name',
-                                                      onChanged: (value) =>
-                                                          setState(
-                                                        () => _searchQuery =
-                                                            value.trim(),
-                                                      ),
-                                                    ),
-                                                  ),
-                                                ),
-                                                const SizedBox(height: 24),
-                                                Row(
-                                                  crossAxisAlignment:
-                                                      CrossAxisAlignment.start,
-                                                  children: [
-                                                    Expanded(
-                                                      flex: 5,
-                                                      child: Column(
-                                                        crossAxisAlignment:
-                                                            CrossAxisAlignment
-                                                                .stretch,
-                                                        children: [
-                                                          trendingSection,
-                                                          const SizedBox(
-                                                            height: 18,
-                                                          ),
-                                                          quickActionsCard,
-                                                        ],
-                                                      ),
-                                                    ),
-                                                    const SizedBox(width: 32),
-                                                    Expanded(
-                                                      flex: 5,
-                                                      child: genreSection,
-                                                    ),
-                                                  ],
+                                                const SizedBox(width: 32),
+                                                Expanded(
+                                                  flex: 5,
+                                                  child: genreSection,
                                                 ),
                                               ],
                                             ),
-                                          )
-                                        : ConstrainedBox(
-                                            constraints: const BoxConstraints(
-                                              maxWidth: 720,
-                                            ),
-                                            child: Column(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.stretch,
-                                              children: [
-                                                Text(
-                                                  isSerialsTab
-                                                      ? 'Discover Serials'
-                                                      : 'Discover Book Clubs',
-                                                  textAlign: TextAlign.center,
-                                                  style: TextStyle(
-                                                    fontSize: titleFontSize,
-                                                    fontWeight: FontWeight.bold,
-                                                    color: colorScheme.primary,
+                                          ],
+                                        ),
+                                      )
+                                    : ConstrainedBox(
+                                        constraints: const BoxConstraints(
+                                          maxWidth: 720,
+                                        ),
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.stretch,
+                                          children: [
+                                            buildSearchRow(
+                                              headingText: isSerialsTab
+                                                  ? 'Discover Serials'
+                                                  : 'Discover Book Clubs',
+                                              headingSize: titleFontSize,
+                                              onSearchChanged: (value) =>
+                                                  setState(
+                                                    () => _searchQuery = value
+                                                        .trim(),
                                                   ),
-                                                ),
-                                                SizedBox(
-                                                  height:
-                                                      isCompactPhone ? 14 : 18,
-                                                ),
-                                                DiscoverySearchBar(
-                                                  controller: _searchController,
-                                                  hintText: isSerialsTab
-                                                      ? 'Search by title or author'
-                                                      : 'Search book clubs by name',
-                                                  onChanged: (value) =>
-                                                      setState(
-                                                    () => _searchQuery =
-                                                        value.trim(),
-                                                  ),
-                                                ),
-                                                SizedBox(
-                                                  height:
-                                                      isCompactPhone ? 16 : 20,
-                                                ),
-                                                trendingSection,
-                                                SizedBox(
-                                                  height:
-                                                      isCompactPhone ? 14 : 18,
-                                                ),
-                                                quickActionsCard,
-                                                SizedBox(
-                                                  height:
-                                                      isCompactPhone ? 16 : 20,
-                                                ),
-                                                genreSection,
-                                              ],
                                             ),
-                                          ),
+                                            SizedBox(
+                                              height: isCompactPhone ? 14 : 18,
+                                            ),
+                                            trendingSection,
+                                            SizedBox(
+                                              height: isCompactPhone ? 14 : 18,
+                                            ),
+                                            quickActionsCard,
+                                            SizedBox(
+                                              height: isCompactPhone ? 16 : 20,
+                                            ),
+                                            genreSection,
+                                          ],
+                                        ),
+                                      ),
                               ),
-                            );
-                          },
-                        ),
-                      ),
-                    ],
+                            ),
+                          ),
+                        ],
+                      );
+                    },
                   ),
                 ),
               ),
@@ -839,5 +858,40 @@ class _ExploreScreenState extends State<ExploreScreen> {
         );
       },
     );
+  }
+}
+
+class _ExplorePinnedHeaderDelegate extends SliverPersistentHeaderDelegate {
+  final Widget child;
+  final Color backgroundColor;
+
+  _ExplorePinnedHeaderDelegate({
+    required this.child,
+    required this.backgroundColor,
+  });
+
+  @override
+  double get minExtent => 48;
+
+  @override
+  double get maxExtent => 48;
+
+  @override
+  Widget build(
+    BuildContext context,
+    double shrinkOffset,
+    bool overlapsContent,
+  ) {
+    return Container(
+      color: backgroundColor,
+      alignment: Alignment.center,
+      child: child,
+    );
+  }
+
+  @override
+  bool shouldRebuild(covariant _ExplorePinnedHeaderDelegate oldDelegate) {
+    return oldDelegate.child != child ||
+        oldDelegate.backgroundColor != backgroundColor;
   }
 }

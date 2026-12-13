@@ -93,6 +93,7 @@ class _AccountScreenState extends State<AccountScreen> {
   Future<ImageSource?> _chooseImageSourceSheet() async {
     return showModalBottomSheet<ImageSource>(
       context: context,
+      constraints: const BoxConstraints(maxWidth: 560),
       builder: (sheetCtx) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -122,7 +123,6 @@ class _AccountScreenState extends State<AccountScreen> {
     final emailCtrl = TextEditingController(text: currentEmail);
     final passwordCtrl = TextEditingController();
     final driveService = context.read<GoogleDriveMediaService>();
-
     bool isSaving = false;
     bool isUploadingAvatar = false;
     String? previewAvatarUrl = currentAvatarUrl;
@@ -131,6 +131,7 @@ class _AccountScreenState extends State<AccountScreen> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      constraints: const BoxConstraints(maxWidth: 560),
       builder: (ctx) {
         return StatefulBuilder(
           builder: (modalContext, setModalState) {
@@ -138,22 +139,18 @@ class _AccountScreenState extends State<AccountScreen> {
               if (isUploadingAvatar || isSaving) return;
               final user = FirebaseAuth.instance.currentUser;
               if (user == null) return;
-
               final source = await _chooseImageSourceSheet();
               if (source == null || !modalContext.mounted) return;
-
               setModalState(() {
                 errorMsg = null;
                 isUploadingAvatar = true;
               });
-
               try {
                 final uploadedUrl = await driveService
                     .pickAndUploadUserProfileImage(
                       uid: user.uid,
                       source: source,
                     );
-
                 if (uploadedUrl != null && uploadedUrl.isNotEmpty) {
                   await FirebaseFirestore.instance
                       .collection('users')
@@ -161,7 +158,6 @@ class _AccountScreenState extends State<AccountScreen> {
                       .set({
                         'profileImageUrl': uploadedUrl,
                       }, SetOptions(merge: true));
-
                   if (modalContext.mounted) {
                     setModalState(() {
                       previewAvatarUrl = uploadedUrl;
@@ -193,205 +189,214 @@ class _AccountScreenState extends State<AccountScreen> {
 
             final hasPreviewAvatar =
                 previewAvatarUrl != null && previewAvatarUrl!.trim().isNotEmpty;
+            final modalWidth = MediaQuery.sizeOf(modalContext).width;
+            final modalHorizontalPadding = modalWidth < 380 ? 16.0 : 24.0;
 
-            return Padding(
-              padding: EdgeInsets.fromLTRB(
-                24,
-                24,
-                24,
-                MediaQuery.of(modalContext).viewInsets.bottom + 24,
-              ),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'Edit Library Card',
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.bold,
-                        color: Theme.of(modalContext).colorScheme.primary,
+            return SafeArea(
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  modalHorizontalPadding,
+                  20,
+                  modalHorizontalPadding,
+                  MediaQuery.of(modalContext).viewInsets.bottom + 24,
+                ),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'Edit Library Card',
+                        style: TextStyle(
+                          fontSize: modalWidth < 380 ? 18 : 20,
+                          fontWeight: FontWeight.bold,
+                          color: Theme.of(modalContext).colorScheme.primary,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 16),
-                    GestureDetector(
-                      onTap: isUploadingAvatar ? null : handleAvatarUpload,
-                      child: Column(
-                        children: [
-                          Stack(
-                            alignment: Alignment.bottomRight,
-                            children: [
-                              CircleAvatar(
-                                radius: 40,
-                                backgroundColor: Theme.of(modalContext)
-                                    .colorScheme
-                                    .primary
-                                    .withValues(alpha: 0.16),
-                                backgroundImage: hasPreviewAvatar
-                                    ? NetworkImage(previewAvatarUrl!)
-                                    : null,
-                                child: isUploadingAvatar
-                                    ? const SizedBox(
-                                        width: 24,
-                                        height: 24,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2.5,
-                                        ),
-                                      )
-                                    : (!hasPreviewAvatar
-                                          ? Icon(
-                                              Icons.person,
-                                              size: 38,
-                                              color: Theme.of(modalContext)
-                                                  .colorScheme
-                                                  .primary,
-                                            )
-                                          : null),
-                              ),
-                              Container(
-                                padding: const EdgeInsets.all(6),
-                                decoration: BoxDecoration(
-                                  color: Theme.of(modalContext)
+                      const SizedBox(height: 16),
+                      GestureDetector(
+                        onTap: isUploadingAvatar ? null : handleAvatarUpload,
+                        child: Column(
+                          children: [
+                            Stack(
+                              alignment: Alignment.bottomRight,
+                              children: [
+                                CircleAvatar(
+                                  radius: 40,
+                                  backgroundColor: Theme.of(modalContext)
                                       .colorScheme
-                                      .primary,
-                                  shape: BoxShape.circle,
+                                      .primary
+                                      .withValues(alpha: 0.16),
+                                  backgroundImage: hasPreviewAvatar
+                                      ? NetworkImage(previewAvatarUrl!)
+                                      : null,
+                                  child: isUploadingAvatar
+                                      ? const SizedBox(
+                                          width: 24,
+                                          height: 24,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2.5,
+                                          ),
+                                        )
+                                      : (!hasPreviewAvatar
+                                            ? Icon(
+                                                Icons.person,
+                                                size: 38,
+                                                color: Theme.of(modalContext)
+                                                    .colorScheme
+                                                    .primary,
+                                              )
+                                            : null),
                                 ),
-                                child: Icon(
-                                  Icons.photo_camera_outlined,
-                                  size: 14,
-                                  color: Theme.of(modalContext)
-                                      .colorScheme
-                                      .onPrimary,
+                                Container(
+                                  padding: const EdgeInsets.all(6),
+                                  decoration: BoxDecoration(
+                                    color: Theme.of(modalContext)
+                                        .colorScheme
+                                        .primary,
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: Icon(
+                                    Icons.photo_camera_outlined,
+                                    size: 14,
+                                    color: Theme.of(modalContext)
+                                        .colorScheme
+                                        .onPrimary,
+                                  ),
                                 ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            isUploadingAvatar
-                                ? 'Uploading to Google Drive...'
-                                : 'Change profile picture',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w500,
-                              color: Theme.of(modalContext).colorScheme.primary,
+                              ],
                             ),
-                          ),
-                        ],
+                            const SizedBox(height: 8),
+                            Text(
+                              isUploadingAvatar
+                                  ? 'Uploading to Google Drive...'
+                                  : 'Change profile picture',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w500,
+                                color: Theme.of(modalContext)
+                                    .colorScheme
+                                    .primary,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 16),
-                    ErrorBanner(message: errorMsg),
-                    LabeledTextField(
-                      label: 'Username',
-                      hintText: 'Enter username',
-                      controller: usernameCtrl,
-                    ),
-                    const SizedBox(height: 14),
-                    LabeledTextField(
-                      label: 'Email',
-                      hintText: 'Enter email',
-                      controller: emailCtrl,
-                      keyboardType: TextInputType.emailAddress,
-                    ),
-                    const SizedBox(height: 14),
-                    LabeledTextField(
-                      label: 'New Password (Optional)',
-                      hintText: 'Leave blank to keep current',
-                      controller: passwordCtrl,
-                      obscureText: true,
-                    ),
-                    const SizedBox(height: 22),
-                    PrimaryButton(
-                      text: 'Save Changes',
-                      isLoading: isSaving,
-                      onPressed: isUploadingAvatar
-                          ? null
-                          : () async {
-                              setModalState(() {
-                                errorMsg = null;
-                                isSaving = true;
-                              });
-                              try {
-                                final nextUsername = usernameCtrl.text.trim();
-                                final nextEmail = emailCtrl.text.trim();
-                                final nextPassword = passwordCtrl.text;
-                                if (nextUsername.length < 3) {
-                                  setModalState(() {
-                                    errorMsg = 'Username must be at least 3 characters.';
-                                    isSaving = false;
-                                  });
-                                  return;
-                                }
-                                if (await _isUsernameTakenByOther(
-                                  nextUsername,
-                                  currentUsername,
-                                )) {
-                                  setModalState(() {
-                                    errorMsg =
-                                        'That username is already taken.';
-                                    isSaving = false;
-                                  });
-                                  return;
-                                }
-                                if (await _isEmailTakenByOther(
-                                  nextEmail,
-                                  currentEmail,
-                                )) {
-                                  setModalState(() {
-                                    errorMsg = 'That email is already associated with an account.';
-                                    isSaving = false;
-                                  });
-                                  return;
-                                }
-                                final user = FirebaseAuth.instance.currentUser;
-                                if (user != null) {
-                                  if (nextEmail != currentEmail) {
-                                    await user.verifyBeforeUpdateEmail(
-                                      nextEmail,
-                                    );
+                      const SizedBox(height: 16),
+                      ErrorBanner(message: errorMsg),
+                      LabeledTextField(
+                        label: 'Username',
+                        hintText: 'Enter username',
+                        controller: usernameCtrl,
+                      ),
+                      const SizedBox(height: 14),
+                      LabeledTextField(
+                        label: 'Email',
+                        hintText: 'Enter email',
+                        controller: emailCtrl,
+                        keyboardType: TextInputType.emailAddress,
+                      ),
+                      const SizedBox(height: 14),
+                      LabeledTextField(
+                        label: 'New Password (Optional)',
+                        hintText: 'Leave blank to keep current',
+                        controller: passwordCtrl,
+                        obscureText: true,
+                      ),
+                      const SizedBox(height: 22),
+                      PrimaryButton(
+                        text: 'Save Changes',
+                        isLoading: isSaving,
+                        onPressed: isUploadingAvatar
+                            ? null
+                            : () async {
+                                setModalState(() {
+                                  errorMsg = null;
+                                  isSaving = true;
+                                });
+                                try {
+                                  final nextUsername = usernameCtrl.text.trim();
+                                  final nextEmail = emailCtrl.text.trim();
+                                  final nextPassword = passwordCtrl.text;
+
+                                  if (nextUsername.length < 3) {
+                                    setModalState(() {
+                                      errorMsg = 'Username must be at least 3 characters.';
+                                      isSaving = false;
+                                    });
+                                    return;
                                   }
-                                  if (nextPassword.isNotEmpty) {
-                                    if (nextPassword.length < 6) {
-                                      setModalState(() {
-                                        errorMsg = 'Password must be at least 6 characters.';
-                                        isSaving = false;
-                                      });
-                                      return;
+                                  if (await _isUsernameTakenByOther(
+                                    nextUsername,
+                                    currentUsername,
+                                  )) {
+                                    setModalState(() {
+                                      errorMsg =
+                                          'That username is already taken.';
+                                      isSaving = false;
+                                    });
+                                    return;
+                                  }
+                                  if (await _isEmailTakenByOther(
+                                    nextEmail,
+                                    currentEmail,
+                                  )) {
+                                    setModalState(() {
+                                      errorMsg = 'That email is already associated with an account.';
+                                      isSaving = false;
+                                    });
+                                    return;
+                                  }
+
+                                  final user =
+                                      FirebaseAuth.instance.currentUser;
+                                  if (user != null) {
+                                    if (nextEmail != currentEmail) {
+                                      await user.verifyBeforeUpdateEmail(
+                                        nextEmail,
+                                      );
                                     }
-                                    await user.updatePassword(nextPassword);
+                                    if (nextPassword.isNotEmpty) {
+                                      if (nextPassword.length < 6) {
+                                        setModalState(() {
+                                          errorMsg = 'Password must be at least 6 characters.';
+                                          isSaving = false;
+                                        });
+                                        return;
+                                      }
+                                      await user.updatePassword(nextPassword);
+                                    }
+                                    await FirebaseFirestore.instance
+                                        .collection('users')
+                                        .doc(user.uid)
+                                        .update({
+                                          'username': nextUsername,
+                                          'usernameLower': nextUsername
+                                              .toLowerCase(),
+                                          'email': nextEmail,
+                                        });
                                   }
-                                  await FirebaseFirestore.instance
-                                      .collection('users')
-                                      .doc(user.uid)
-                                      .update({
-                                        'username': nextUsername,
-                                        'usernameLower': nextUsername
-                                            .toLowerCase(),
-                                        'email': nextEmail,
-                                      });
+                                  widget.onProfileUpdated?.call();
+                                  if (modalContext.mounted) {
+                                    Navigator.pop(modalContext);
+                                  }
+                                } on FirebaseAuthException catch (e) {
+                                  setModalState(() {
+                                    errorMsg = e.code == 'requires-recent-login'
+                                        ? 'Please log out and log back in before changing sensitive account details.'
+                                        : (e.message ??
+                                              'Could not update profile.');
+                                    isSaving = false;
+                                  });
+                                } catch (_) {
+                                  setModalState(() {
+                                    errorMsg = 'Failed to save changes. Please try again.';
+                                    isSaving = false;
+                                  });
                                 }
-                                widget.onProfileUpdated?.call();
-                                if (modalContext.mounted) {
-                                  Navigator.pop(modalContext);
-                                }
-                              } on FirebaseAuthException catch (e) {
-                                setModalState(() {
-                                  errorMsg = e.code == 'requires-recent-login'
-                                      ? 'Please log out and log back in before changing sensitive account details.'
-                                      : (e.message ??
-                                            'Could not update profile.');
-                                  isSaving = false;
-                                });
-                              } catch (_) {
-                                setModalState(() {
-                                  errorMsg = 'Failed to save changes. Please try again.';
-                                  isSaving = false;
-                                });
-                              }
-                            },
-                    ),
-                  ],
+                              },
+                      ),
+                    ],
+                  ),
                 ),
               ),
             );
@@ -403,8 +408,11 @@ class _AccountScreenState extends State<AccountScreen> {
 
   Future<void> _handleLogout() async {
     Navigator.of(context).pop();
+    if (widget.onLogout != null) {
+      widget.onLogout!.call();
+      return;
+    }
     await FirebaseAuth.instance.signOut();
-    widget.onLogout?.call();
   }
 
   Future<bool> _reauthenticateWithPasswordDialog(String email) async {
@@ -418,34 +426,39 @@ class _AccountScreenState extends State<AccountScreen> {
       builder: (ctx) => StatefulBuilder(
         builder: (dialogCtx, setDialogState) => AlertDialog(
           title: const Text('Confirm Your Password'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'For security, please enter your password again to complete account deletion.',
-                style: TextStyle(fontSize: 13),
-              ),
-              const SizedBox(height: 12),
-              if (dialogError != null) ...[
-                Text(
-                  dialogError!,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: Theme.of(dialogCtx).colorScheme.error,
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'For security, please enter your password again to complete account deletion.',
+                    style: TextStyle(fontSize: 13),
                   ),
-                ),
-                const SizedBox(height: 8),
-              ],
-              TextField(
-                controller: passwordCtrl,
-                obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: 'Password',
-                  hintText: 'Enter current password',
-                ),
+                  const SizedBox(height: 12),
+                  if (dialogError != null) ...[
+                    Text(
+                      dialogError!,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Theme.of(dialogCtx).colorScheme.error,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                  TextField(
+                    controller: passwordCtrl,
+                    obscureText: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Password',
+                      hintText: 'Enter current password',
+                    ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
           actions: [
             TextButton(
@@ -539,8 +552,8 @@ class _AccountScreenState extends State<AccountScreen> {
         ],
       ),
     );
-    if (confirmed != true || !mounted) return;
 
+    if (confirmed != true || !mounted) return;
     final user = FirebaseAuth.instance.currentUser;
     final uid = user?.uid ?? authService.currentFirebaseUser?.uid ?? '';
     if (uid.isEmpty || user == null) return;
@@ -581,6 +594,68 @@ class _AccountScreenState extends State<AccountScreen> {
     }
   }
 
+  List<MonthlyIssuePoint> _buildResolvedMonthlyStats({
+    required bool hasFirestoreData,
+    required List rawStats,
+  }) {
+    const monthNames = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+
+    // Seed the last 6 calendar months with 0 so the chart always has axes & bars
+    final now = DateTime.now();
+    final Map<String, int> countsByLabel = {};
+    final List<String> orderedLabels = [];
+    for (int i = 5; i >= 0; i--) {
+      final dt = DateTime(now.year, now.month - i, 1);
+      final label = monthNames[dt.month - 1];
+      orderedLabels.add(label);
+      countsByLabel[label] = 0;
+    }
+
+    if (hasFirestoreData && rawStats.isNotEmpty) {
+      for (final item in rawStats) {
+        final m = item as Map;
+        final label = ((m['label'] as String?) ?? '').trim();
+        final issuesRead = (m['issuesRead'] as num?)?.toInt() ?? 0;
+        if (label.isEmpty) continue;
+        if (countsByLabel.containsKey(label)) {
+          countsByLabel[label] = issuesRead;
+        } else {
+          orderedLabels.add(label);
+          countsByLabel[label] = issuesRead;
+        }
+      }
+    } else if (!hasFirestoreData && widget.monthlyStats.isNotEmpty) {
+      for (final point in widget.monthlyStats) {
+        final p = point as MonthlyIssuePoint;
+        if (countsByLabel.containsKey(p.label)) {
+          countsByLabel[p.label] = p.issuesRead;
+        }
+      }
+    }
+
+    return orderedLabels
+        .map(
+          (label) => MonthlyIssuePoint(
+            label: label,
+            issuesRead: countsByLabel[label] ?? 0,
+          ),
+        )
+        .toList();
+  }
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -588,6 +663,12 @@ class _AccountScreenState extends State<AccountScreen> {
     final themeProvider = context.watch<ThemeProvider>();
     final authService = context.read<AuthFirestoreService>();
     final uid = authService.currentFirebaseUser?.uid ?? '';
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final drawerWidth = screenWidth < 380
+        ? screenWidth * 0.78
+        : screenWidth < 600
+        ? screenWidth * 0.64
+        : 340.0;
 
     final extraMenuItems = [
       'Setting 1',
@@ -637,18 +718,10 @@ class _AccountScreenState extends State<AccountScreen> {
               stream: authService.streamUserMonthlyStats(uid),
               builder: (context, statsSnap) {
                 final rawStats = (statsSnap.data as List?) ?? const [];
-                final List resolvedMonthlyStats;
-                if (statsSnap.hasData) {
-                  resolvedMonthlyStats = rawStats.map((item) {
-                    final m = item as Map;
-                    return MonthlyIssuePoint(
-                      label: (m['label'] as String?) ?? '',
-                      issuesRead: (m['issuesRead'] as num?)?.toInt() ?? 0,
-                    );
-                  }).toList();
-                } else {
-                  resolvedMonthlyStats = widget.monthlyStats;
-                }
+                final resolvedMonthlyStats = _buildResolvedMonthlyStats(
+                  hasFirestoreData: statsSnap.hasData,
+                  rawStats: rawStats,
+                );
 
                 return StreamBuilder(
                   stream: authService.streamPushNotificationsEnabled(uid),
@@ -658,38 +731,81 @@ class _AccountScreenState extends State<AccountScreen> {
                     return Scaffold(
                       key: _scaffoldKey,
                       endDrawer: Drawer(
-                        width: MediaQuery.of(context).size.width * 0.56,
+                        width: drawerWidth,
                         backgroundColor: colorScheme.surface,
                         shape: const RoundedRectangleBorder(
                           borderRadius: BorderRadius.zero,
                         ),
-                        child: Column(
-                          children: [
-                            Container(
-                              height: 52,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                              ),
-                              color: colors.topBarBackground,
-                              alignment: Alignment.centerRight,
-                              child: IconButton(
-                                icon: Icon(
-                                  Icons.close,
-                                  color: colorScheme.onSurface,
+                        child: SafeArea(
+                          child: Column(
+                            children: [
+                              Container(
+                                height: 52,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
                                 ),
-                                onPressed: () => Navigator.of(context).pop(),
-                              ),
-                            ),
-                            Expanded(
-                              child: ListView.separated(
-                                padding: EdgeInsets.zero,
-                                itemCount: extraMenuItems.length + 2,
-                                separatorBuilder: (_, _) => Divider(
-                                  height: 1,
-                                  color: colorScheme.outlineVariant,
+                                color: colors.topBarBackground,
+                                alignment: Alignment.centerRight,
+                                child: IconButton(
+                                  icon: Icon(
+                                    Icons.close,
+                                    color: colorScheme.onSurface,
+                                  ),
+                                  onPressed: () => Navigator.of(context).pop(),
                                 ),
-                                itemBuilder: (context, index) {
-                                  if (index == extraMenuItems.length) {
+                              ),
+                              Expanded(
+                                child: ListView.separated(
+                                  padding: EdgeInsets.zero,
+                                  itemCount: extraMenuItems.length + 2,
+                                  separatorBuilder: (_, _) => Divider(
+                                    height: 1,
+                                    color: colorScheme.outlineVariant,
+                                  ),
+                                  itemBuilder: (context, index) {
+                                    if (index == extraMenuItems.length) {
+                                      return ListTile(
+                                        contentPadding:
+                                            const EdgeInsets.symmetric(
+                                              horizontal: 20,
+                                              vertical: 6,
+                                            ),
+                                        title: Text(
+                                          'Delete account',
+                                          style: TextStyle(
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.w500,
+                                            color: colorScheme.error,
+                                          ),
+                                        ),
+                                        onTap: () {
+                                          Navigator.of(context).pop();
+                                          _confirmAndDeleteAccount(
+                                            authService: authService,
+                                            currentEmail: resolvedEmail,
+                                          );
+                                        },
+                                      );
+                                    }
+                                    if (index == extraMenuItems.length + 1) {
+                                      return ListTile(
+                                        contentPadding:
+                                            const EdgeInsets.symmetric(
+                                              horizontal: 20,
+                                              vertical: 6,
+                                            ),
+                                        title: Text(
+                                          'Log out',
+                                          style: TextStyle(
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.w500,
+                                            color: colorScheme.error,
+                                          ),
+                                        ),
+                                        onTap: _handleLogout,
+                                      );
+                                    }
+                                    final label = extraMenuItems[index];
                                     return ListTile(
                                       contentPadding:
                                           const EdgeInsets.symmetric(
@@ -697,67 +813,27 @@ class _AccountScreenState extends State<AccountScreen> {
                                             vertical: 6,
                                           ),
                                       title: Text(
-                                        'Delete account',
+                                        label,
                                         style: TextStyle(
                                           fontSize: 15,
-                                          fontWeight: FontWeight.w500,
-                                          color: colorScheme.error,
+                                          color: colorScheme.onSurface,
                                         ),
                                       ),
                                       onTap: () {
                                         Navigator.of(context).pop();
-                                        _confirmAndDeleteAccount(
-                                          authService: authService,
-                                          currentEmail: resolvedEmail,
-                                        );
+                                        ScaffoldMessenger.of(context)
+                                            .showSnackBar(
+                                              SnackBar(
+                                                content: Text('Opened $label'),
+                                              ),
+                                            );
                                       },
                                     );
-                                  }
-                                  if (index == extraMenuItems.length + 1) {
-                                    return ListTile(
-                                      contentPadding:
-                                          const EdgeInsets.symmetric(
-                                            horizontal: 20,
-                                            vertical: 6,
-                                          ),
-                                      title: Text(
-                                        'Log out',
-                                        style: TextStyle(
-                                          fontSize: 15,
-                                          fontWeight: FontWeight.w500,
-                                          color: colorScheme.error,
-                                        ),
-                                      ),
-                                      onTap: _handleLogout,
-                                    );
-                                  }
-                                  final label = extraMenuItems[index];
-                                  return ListTile(
-                                    contentPadding: const EdgeInsets.symmetric(
-                                      horizontal: 20,
-                                      vertical: 6,
-                                    ),
-                                    title: Text(
-                                      label,
-                                      style: TextStyle(
-                                        fontSize: 15,
-                                        color: colorScheme.onSurface,
-                                      ),
-                                    ),
-                                    onTap: () {
-                                      Navigator.of(context).pop();
-                                      ScaffoldMessenger.of(context)
-                                          .showSnackBar(
-                                            SnackBar(
-                                              content: Text('Opened $label'),
-                                            ),
-                                          );
-                                    },
-                                  );
-                                },
+                                  },
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                       body: SafeArea(
@@ -785,120 +861,200 @@ class _AccountScreenState extends State<AccountScreen> {
                               ),
                             ),
                             Expanded(
-                              child: SingleChildScrollView(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 24,
-                                  vertical: 20,
-                                ),
-                                child: Column(
-                                  children: [
-                                    Text(
-                                      'Account',
-                                      style: TextStyle(
-                                        fontSize: 28,
-                                        fontWeight: FontWeight.bold,
-                                        color: colorScheme.primary,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 18),
-                                    LibraryCardWidget(
-                                      username: resolvedUsername,
-                                      fullName: resolvedFullName,
-                                      joinedDate: resolvedJoinedDate,
-                                      avatarUrl: resolvedAvatarUrl,
-                                      clubsJoinedCount: resolvedClubsCount,
-                                      badgeNames: resolvedBadges,
-                                      onEditTap: () => _openEditProfileModal(
-                                        currentUsername: resolvedUsername,
-                                        currentEmail: resolvedEmail,
-                                        currentAvatarUrl: resolvedAvatarUrl,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 24),
-                                    Text(
-                                      'Preferences',
-                                      style: TextStyle(
-                                        fontSize: 26,
-                                        fontWeight: FontWeight.bold,
-                                        color: colorScheme.primary,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 14),
-                                    CollapsiblePreferencesCard(
-                                      groups: [
-                                        PreferenceGroupSection(
-                                          title: 'Appearance & Spoilers',
-                                          initiallyExpanded: true,
-                                          options: [
-                                            PreferenceOptionItem(
-                                              label: 'Dark Mode',
-                                              value: themeProvider.isDarkMode,
-                                              onChanged: (val) => themeProvider
-                                                  .toggleTheme(val),
-                                            ),
-                                            PreferenceOptionItem(
-                                              label: 'Hide Spoilers by Default',
-                                              value: resolvedHideSpoilers,
-                                              onChanged: (val) {
-                                                if (uid.isNotEmpty) {
-                                                  authService
-                                                      .updateSpoilerPreference(
-                                                        uid,
-                                                        val,
-                                                      );
-                                                }
-                                                widget.onHideSpoilersChanged(
-                                                  val,
-                                                );
-                                              },
-                                            ),
-                                          ],
+                              child: LayoutBuilder(
+                                builder: (context, constraints) {
+                                  final width = constraints.maxWidth;
+                                  final isCompactPhone = width < 380;
+                                  final isTablet = width >= 600 && width < 840;
+                                  final isWide = width >= 840;
+
+                                  final horizontalPadding = isWide
+                                      ? 40.0
+                                      : isTablet
+                                      ? 36.0
+                                      : isCompactPhone
+                                      ? 16.0
+                                      : 24.0;
+                                  final verticalPadding = isCompactPhone
+                                      ? 14.0
+                                      : 20.0;
+                                  final headingFontSize = isWide
+                                      ? 28.0
+                                      : isCompactPhone
+                                      ? 22.0
+                                      : 26.0;
+                                  final sectionGap = isCompactPhone
+                                      ? 18.0
+                                      : 24.0;
+
+                                  final accountColumn = Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        'Account',
+                                        style: TextStyle(
+                                          fontSize: isWide
+                                              ? 30.0
+                                              : isCompactPhone
+                                              ? 24.0
+                                              : 28.0,
+                                          fontWeight: FontWeight.bold,
+                                          color: colorScheme.primary,
                                         ),
-                                        PreferenceGroupSection(
-                                          title: 'Notifications',
-                                          initiallyExpanded: false,
-                                          options: [
-                                            PreferenceOptionItem(
-                                              label: 'Push Notifications',
-                                              value: pushEnabled,
-                                              onChanged: (val) {
-                                                if (uid.isNotEmpty) {
-                                                  authService
-                                                      .updatePushNotificationsEnabled(
-                                                        uid,
-                                                        val,
-                                                      );
-                                                  context
-                                                      .read<
-                                                        PushNotificationService
-                                                      >()
-                                                      .syncUserRegistration(
-                                                        uid: uid,
-                                                        pushEnabled: val,
-                                                      );
-                                                }
-                                              },
-                                            ),
-                                          ],
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 24),
-                                    Text(
-                                      'Statistics',
-                                      style: TextStyle(
-                                        fontSize: 26,
-                                        fontWeight: FontWeight.bold,
-                                        color: colorScheme.primary,
                                       ),
+                                      SizedBox(
+                                        height: isCompactPhone ? 14 : 18,
+                                      ),
+                                      LibraryCardWidget(
+                                        username: resolvedUsername,
+                                        fullName: resolvedFullName,
+                                        joinedDate: resolvedJoinedDate,
+                                        avatarUrl: resolvedAvatarUrl,
+                                        clubsJoinedCount: resolvedClubsCount,
+                                        badgeNames: resolvedBadges,
+                                        onEditTap: () => _openEditProfileModal(
+                                          currentUsername: resolvedUsername,
+                                          currentEmail: resolvedEmail,
+                                          currentAvatarUrl: resolvedAvatarUrl,
+                                        ),
+                                      ),
+                                    ],
+                                  );
+
+                                  final preferencesAndStatsColumn = Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        'Preferences',
+                                        style: TextStyle(
+                                          fontSize: headingFontSize,
+                                          fontWeight: FontWeight.bold,
+                                          color: colorScheme.primary,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 14),
+                                      CollapsiblePreferencesCard(
+                                        groups: [
+                                          PreferenceGroupSection(
+                                            title: 'Appearance & Spoilers',
+                                            initiallyExpanded: true,
+                                            options: [
+                                              PreferenceOptionItem(
+                                                label: 'Dark Mode',
+                                                value: themeProvider.isDarkMode,
+                                                onChanged: (val) =>
+                                                    themeProvider.toggleTheme(
+                                                      val,
+                                                    ),
+                                              ),
+                                              PreferenceOptionItem(
+                                                label:
+                                                    'Hide Spoilers by Default',
+                                                value: resolvedHideSpoilers,
+                                                onChanged: (val) {
+                                                  if (uid.isNotEmpty) {
+                                                    authService
+                                                        .updateSpoilerPreference(
+                                                          uid,
+                                                          val,
+                                                        );
+                                                  }
+                                                  widget.onHideSpoilersChanged(
+                                                    val,
+                                                  );
+                                                },
+                                              ),
+                                            ],
+                                          ),
+                                          PreferenceGroupSection(
+                                            title: 'Notifications',
+                                            initiallyExpanded: false,
+                                            options: [
+                                              PreferenceOptionItem(
+                                                label: 'Push Notifications',
+                                                value: pushEnabled,
+                                                onChanged: (val) {
+                                                  if (uid.isNotEmpty) {
+                                                    authService
+                                                        .updatePushNotificationsEnabled(
+                                                          uid,
+                                                          val,
+                                                        );
+                                                    context
+                                                        .read<
+                                                          PushNotificationService
+                                                        >()
+                                                        .syncUserRegistration(
+                                                          uid: uid,
+                                                          pushEnabled: val,
+                                                        );
+                                                  }
+                                                },
+                                              ),
+                                            ],
+                                          ),
+                                        ],
+                                      ),
+                                      SizedBox(height: sectionGap),
+                                      Text(
+                                        'Statistics',
+                                        style: TextStyle(
+                                          fontSize: headingFontSize,
+                                          fontWeight: FontWeight.bold,
+                                          color: colorScheme.primary,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 16),
+                                      MonthlyIssuesChart(
+                                        points: resolvedMonthlyStats.cast(),
+                                      ),
+                                    ],
+                                  );
+
+                                  return SingleChildScrollView(
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: horizontalPadding,
+                                      vertical: verticalPadding,
                                     ),
-                                    const SizedBox(height: 16),
-                                    MonthlyIssuesChart(
-                                      points: resolvedMonthlyStats.cast(),
+                                    child: Center(
+                                      child: isWide
+                                          ? ConstrainedBox(
+                                              constraints: const BoxConstraints(
+                                                maxWidth: 1120,
+                                              ),
+                                              child: Row(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  Expanded(
+                                                    flex: 5,
+                                                    child: accountColumn,
+                                                  ),
+                                                  const SizedBox(width: 36),
+                                                  Expanded(
+                                                    flex: 5,
+                                                    child:
+                                                        preferencesAndStatsColumn,
+                                                  ),
+                                                ],
+                                              ),
+                                            )
+                                          : ConstrainedBox(
+                                              constraints: const BoxConstraints(
+                                                maxWidth: 640,
+                                              ),
+                                              child: Column(
+                                                children: [
+                                                  accountColumn,
+                                                  SizedBox(height: sectionGap),
+                                                  preferencesAndStatsColumn,
+                                                  const SizedBox(height: 16),
+                                                ],
+                                              ),
+                                            ),
                                     ),
-                                    const SizedBox(height: 16),
-                                  ],
-                                ),
+                                  );
+                                },
                               ),
                             ),
                           ],

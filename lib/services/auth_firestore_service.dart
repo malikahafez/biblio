@@ -1003,22 +1003,102 @@ class AuthFirestoreService {
         .handleError((_) => null);
   }
 
-  Future updateIssueReadingProgress({
+  Future<void> incrementCurrentMonthIssuesRead(String uid) async {
+    if (uid.isEmpty) return;
+    const monthNames = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    final now = DateTime.now();
+    final docId = '${now.year}-${now.month.toString().padLeft(2, '0')}';
+    final label = monthNames[now.month - 1];
+
+    await _db
+        .collection('users')
+        .doc(uid)
+        .collection('monthly_stats')
+        .doc(docId)
+        .set({
+          'label': label,
+          'year': now.year,
+          'month': now.month,
+          'issuesRead': FieldValue.increment(1),
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+  }
+
+  Future<void> updateIssueReadingProgress({
     required String uid,
     required String bookId,
     required int currentIssue,
     required int totalIssues,
   }) async {
+    if (uid.isEmpty || bookId.isEmpty) return;
+
     final safeTotal = totalIssues > 0 ? totalIssues : 1;
-    final ratio = (currentIssue / safeTotal).clamp(0.0, 1.0);
-    final isDone = currentIssue >= safeTotal;
-    await _usersCol.doc(uid).collection('serial_progress').doc(bookId).set({
-      'currentIssue': currentIssue,
+    final clampedIssue = currentIssue.clamp(0, safeTotal);
+    final ratio = (clampedIssue / safeTotal).clamp(0.0, 1.0);
+    final isDone = clampedIssue >= safeTotal;
+
+    final progressRef = _usersCol
+        .doc(uid)
+        .collection('serial_progress')
+        .doc(bookId);
+
+    // Determine how many newly read issues were completed since last save
+    final existingSnap = await progressRef.get();
+    final previousIssue = existingSnap.exists
+        ? ((existingSnap.data()?['currentIssue'] as num?)?.toInt() ?? 0)
+        : 0;
+    final newlyReadCount = clampedIssue > previousIssue
+        ? (clampedIssue - previousIssue)
+        : 0;
+
+    final now = DateTime.now();
+    await progressRef.set({
+      'currentIssue': clampedIssue,
       'totalIssues': safeTotal,
       'progress': ratio,
       'status': isDone ? 'completed' : 'subscribed',
-      'updatedAt': Timestamp.fromDate(DateTime.now()),
+      'updatedAt': Timestamp.fromDate(now),
     }, SetOptions(merge: true));
+
+    if (newlyReadCount > 0) {
+      const monthNames = [
+        'Jan',
+        'Feb',
+        'Mar',
+        'Apr',
+        'May',
+        'Jun',
+        'Jul',
+        'Aug',
+        'Sep',
+        'Oct',
+        'Nov',
+        'Dec',
+      ];
+      final docId = '${now.year}-${now.month.toString().padLeft(2, '0')}';
+      final label = monthNames[now.month - 1];
+
+      await _usersCol.doc(uid).collection('monthly_stats').doc(docId).set({
+        'label': label,
+        'year': now.year,
+        'month': now.month,
+        'issuesRead': FieldValue.increment(newlyReadCount),
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+    }
   }
 
   Stream streamReaderPreferences(String uid) {

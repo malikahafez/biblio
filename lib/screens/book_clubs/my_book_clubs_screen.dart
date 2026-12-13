@@ -46,28 +46,75 @@ class MyBookClubsScreen extends StatelessWidget {
     required BuildContext context,
     required String title,
     required List items,
+    required double fontSize,
   }) {
     final colors = context.appColors;
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(
-          title,
-          style: TextStyle(
-            fontSize: 16,
-            color: colors.textMuted,
+        Expanded(
+          child: Text(
+            title,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: fontSize, color: colors.textMuted),
           ),
         ),
-        GestureDetector(
-          onTap: () => onSeeAll(title, items),
+        TextButton(
+          onPressed: () => onSeeAll(title, items),
+          style: TextButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            minimumSize: const Size(44, 36),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
           child: Text(
             'see all',
-            style: TextStyle(
-              fontSize: 13,
-              color: colors.textMuted,
-            ),
+            style: TextStyle(fontSize: 13, color: colors.textMuted),
           ),
         ),
+      ],
+    );
+  }
+
+  Widget _buildClubSection({
+    required BuildContext context,
+    required String title,
+    required List allItems,
+    required List previewItems,
+    required String emptyMessage,
+    required double headerFontSize,
+  }) {
+    final colors = context.appColors;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildSectionHeader(
+          context: context,
+          title: title,
+          items: allItems,
+          fontSize: headerFontSize,
+        ),
+        const SizedBox(height: 10),
+        if (previewItems.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Text(
+              emptyMessage,
+              style: TextStyle(fontSize: 13, color: colors.textMuted),
+            ),
+          )
+        else
+          ...previewItems.map((item) {
+            final club = item as BookClubListItem;
+            return ClubSummaryCard(
+              clubName: club.name,
+              bookTitle: club.bookTitle,
+              coverUrl: club.coverUrl,
+              rating: club.rating,
+              isPrivate: club.isPrivate,
+              onTap: () => onSelectClub(club),
+            );
+          }),
       ],
     );
   }
@@ -91,7 +138,6 @@ class MyBookClubsScreen extends StatelessWidget {
           stream: authService.streamUserClubs(uid),
           builder: (context, clubsSnap) {
             final dbClubs = (clubsSnap.data as List?) ?? const [];
-
             final List resolvedHosted;
             final List resolvedParticipating;
 
@@ -99,48 +145,50 @@ class MyBookClubsScreen extends StatelessWidget {
               resolvedHosted = dbClubs
                   .where((item) => (item as BookClubModel).hostId == uid)
                   .map((item) {
-                final c = item as BookClubModel;
-                final book = bookById[c.bookId];
-                final coverUrl =
-                    (c.coverUrl != null && c.coverUrl!.isNotEmpty)
+                    final c = item as BookClubModel;
+                    final book = bookById[c.bookId];
+                    final coverUrl =
+                        (c.coverUrl != null && c.coverUrl!.isNotEmpty)
                         ? c.coverUrl
                         : book?.coverUrl;
-                final ratingVal =
-                    book != null ? book.rating.round().clamp(0, 5) : 0;
-
-                return BookClubListItem(
-                  clubId: c.id,
-                  name: c.name,
-                  bookTitle: c.bookTitle,
-                  coverUrl: coverUrl,
-                  rating: ratingVal,
-                  isPrivate: c.isPrivate,
-                  isHost: true,
-                );
-              }).toList();
+                    final ratingVal = book != null
+                        ? book.rating.round().clamp(0, 5)
+                        : 0;
+                    return BookClubListItem(
+                      clubId: c.id,
+                      name: c.name,
+                      bookTitle: c.bookTitle,
+                      coverUrl: coverUrl,
+                      rating: ratingVal,
+                      isPrivate: c.isPrivate,
+                      isHost: true,
+                    );
+                  })
+                  .toList();
 
               resolvedParticipating = dbClubs
                   .where((item) => (item as BookClubModel).hostId != uid)
                   .map((item) {
-                final c = item as BookClubModel;
-                final book = bookById[c.bookId];
-                final coverUrl =
-                    (c.coverUrl != null && c.coverUrl!.isNotEmpty)
+                    final c = item as BookClubModel;
+                    final book = bookById[c.bookId];
+                    final coverUrl =
+                        (c.coverUrl != null && c.coverUrl!.isNotEmpty)
                         ? c.coverUrl
                         : book?.coverUrl;
-                final ratingVal =
-                    book != null ? book.rating.round().clamp(0, 5) : 0;
-
-                return BookClubListItem(
-                  clubId: c.id,
-                  name: c.name,
-                  bookTitle: c.bookTitle,
-                  coverUrl: coverUrl,
-                  rating: ratingVal,
-                  isPrivate: c.isPrivate,
-                  isHost: false,
-                );
-              }).toList();
+                    final ratingVal = book != null
+                        ? book.rating.round().clamp(0, 5)
+                        : 0;
+                    return BookClubListItem(
+                      clubId: c.id,
+                      name: c.name,
+                      bookTitle: c.bookTitle,
+                      coverUrl: coverUrl,
+                      rating: ratingVal,
+                      isPrivate: c.isPrivate,
+                      isHost: false,
+                    );
+                  })
+                  .toList();
             } else {
               resolvedHosted = hostedClubs;
               resolvedParticipating = participatingClubs;
@@ -172,88 +220,120 @@ class MyBookClubsScreen extends StatelessWidget {
                       ),
                     ),
                     Expanded(
-                      child: SingleChildScrollView(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 24,
-                          vertical: 20,
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Center(
-                              child: Text(
-                                'My Book Clubs',
-                                style: TextStyle(
-                                  fontSize: 28,
-                                  fontWeight: FontWeight.bold,
-                                  color: colorScheme.primary,
-                                ),
-                              ),
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          final width = constraints.maxWidth;
+                          final isCompactPhone = width < 380;
+                          final isTablet = width >= 600 && width < 840;
+                          final isWide = width >= 840;
+
+                          final horizontalPadding = isWide
+                              ? 40.0
+                              : isTablet
+                              ? 36.0
+                              : isCompactPhone
+                              ? 16.0
+                              : 24.0;
+                          final verticalPadding = isCompactPhone ? 14.0 : 20.0;
+                          final titleFontSize = isWide
+                              ? 30.0
+                              : isCompactPhone
+                              ? 24.0
+                              : 28.0;
+                          final sectionFontSize = isCompactPhone ? 15.0 : 16.0;
+
+                          final participatingSection = _buildClubSection(
+                            context: context,
+                            title: 'Participating',
+                            allItems: resolvedParticipating,
+                            previewItems: previewParticipating,
+                            emptyMessage:
+                                'You have not joined any book clubs yet.',
+                            headerFontSize: sectionFontSize,
+                          );
+
+                          final hostingSection = _buildClubSection(
+                            context: context,
+                            title: 'Hosting',
+                            allItems: resolvedHosted,
+                            previewItems: previewHosted,
+                            emptyMessage:
+                                'Tap + above to host your first book club.',
+                            headerFontSize: sectionFontSize,
+                          );
+
+                          return SingleChildScrollView(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: horizontalPadding,
+                              vertical: verticalPadding,
                             ),
-                            const SizedBox(height: 22),
-                            _buildSectionHeader(
-                              context: context,
-                              title: 'Participating',
-                              items: resolvedParticipating,
+                            child: Center(
+                              child: isWide
+                                  ? ConstrainedBox(
+                                      constraints: const BoxConstraints(
+                                        maxWidth: 1080,
+                                      ),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.stretch,
+                                        children: [
+                                          Center(
+                                            child: Text(
+                                              'My Book Clubs',
+                                              style: TextStyle(
+                                                fontSize: titleFontSize,
+                                                fontWeight: FontWeight.bold,
+                                                color: colorScheme.primary,
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(height: 24),
+                                          Row(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Expanded(
+                                                child: participatingSection,
+                                              ),
+                                              const SizedBox(width: 32),
+                                              Expanded(child: hostingSection),
+                                            ],
+                                          ),
+                                        ],
+                                      ),
+                                    )
+                                  : ConstrainedBox(
+                                      constraints: const BoxConstraints(
+                                        maxWidth: 640,
+                                      ),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Center(
+                                            child: Text(
+                                              'My Book Clubs',
+                                              style: TextStyle(
+                                                fontSize: titleFontSize,
+                                                fontWeight: FontWeight.bold,
+                                                color: colorScheme.primary,
+                                              ),
+                                            ),
+                                          ),
+                                          SizedBox(
+                                            height: isCompactPhone ? 16 : 22,
+                                          ),
+                                          participatingSection,
+                                          SizedBox(
+                                            height: isCompactPhone ? 14 : 18,
+                                          ),
+                                          hostingSection,
+                                        ],
+                                      ),
+                                    ),
                             ),
-                            const SizedBox(height: 12),
-                            if (previewParticipating.isEmpty)
-                              Padding(
-                                padding:
-                                    const EdgeInsets.symmetric(vertical: 12),
-                                child: Text(
-                                  'You have not joined any book clubs yet.',
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    color: colors.textMuted,
-                                  ),
-                                ),
-                              )
-                            else
-                              ...previewParticipating.map((item) {
-                                final club = item as BookClubListItem;
-                                return ClubSummaryCard(
-                                  clubName: club.name,
-                                  bookTitle: club.bookTitle,
-                                  coverUrl: club.coverUrl,
-                                  rating: club.rating,
-                                  isPrivate: club.isPrivate,
-                                  onTap: () => onSelectClub(club),
-                                );
-                              }),
-                            const SizedBox(height: 18),
-                            _buildSectionHeader(
-                              context: context,
-                              title: 'Hosting',
-                              items: resolvedHosted,
-                            ),
-                            const SizedBox(height: 12),
-                            if (previewHosted.isEmpty)
-                              Padding(
-                                padding:
-                                    const EdgeInsets.symmetric(vertical: 12),
-                                child: Text(
-                                  'Tap + above to host your first book club.',
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    color: colors.textMuted,
-                                  ),
-                                ),
-                              )
-                            else
-                              ...previewHosted.map((item) {
-                                final club = item as BookClubListItem;
-                                return ClubSummaryCard(
-                                  clubName: club.name,
-                                  bookTitle: club.bookTitle,
-                                  coverUrl: club.coverUrl,
-                                  rating: club.rating,
-                                  isPrivate: club.isPrivate,
-                                  onTap: () => onSelectClub(club),
-                                );
-                              }),
-                          ],
-                        ),
+                          );
+                        },
                       ),
                     ),
                   ],

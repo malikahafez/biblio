@@ -318,10 +318,11 @@ class _BookClubDetailScreenState extends State<BookClubDetailScreen> {
                 final dbBook = matchedBooks.isNotEmpty
                     ? matchedBooks.first as BookModel
                     : null;
-                final resolvedCoverUrl =
-                    (dbClub?.coverUrl != null && dbClub!.coverUrl!.isNotEmpty)
-                        ? dbClub.coverUrl
-                        : (dbBook?.coverUrl ?? widget.bookCoverUrl);
+                // final resolvedCoverUrl =
+                //     (dbClub?.coverUrl != null && dbClub!.coverUrl!.isNotEmpty)
+                //         ? dbClub.coverUrl
+                //         : (dbBook?.coverUrl ?? widget.bookCoverUrl);
+                final resolvedCoverUrl = (dbBook?.coverUrl ?? widget.bookCoverUrl);
 
                 return StreamBuilder(
                   stream: _userProgressStream,

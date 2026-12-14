@@ -42,6 +42,34 @@ import 'services/firebase_storage_media_service.dart';
 // import 'widgets/discussion_post_card.dart';
 // import 'widgets/monthly_issues_chart.dart';
 
+Future<int> migrateGutenbergBookCoversToFirebaseStorage({
+  required FirebaseFirestore firestore,
+  required FirebaseStorageMediaService mediaService,
+}) async {
+  final booksSnap = await firestore.collection('books').get();
+  int updatedCount = 0;
+
+  for (final doc in booksSnap.docs) {
+    final data = doc.data();
+    final currentCover = (data['coverUrl'] as String?)?.trim() ?? '';
+    if (currentCover.isEmpty || !currentCover.contains('gutenberg.org')) {
+      continue;
+    }
+
+    final storageUrl = await mediaService.mirrorBookCoverFromUrl(
+      bookId: doc.id,
+      sourceUrl: currentCover,
+    );
+
+    if (storageUrl != null && storageUrl.isNotEmpty) {
+      await doc.reference.update({'coverUrl': storageUrl});
+      updatedCount++;
+    }
+  }
+
+  return updatedCount;
+}
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
@@ -51,7 +79,7 @@ void main() async {
   FirebaseFirestore.instance.settings = const Settings(
     persistenceEnabled: true,
     // cacheSizeBytes: Settings.CACHE_SIZE_UNLIMITED,
-    cacheSizeBytes: 40 * 1024 * 1024,//max caching of 40MB 
+    cacheSizeBytes: 40 * 1024 * 1024, //max caching of 40MB
   );
 
   await Hive.initFlutter();
@@ -61,8 +89,28 @@ void main() async {
   final authService = AuthFirestoreService();
   final serialService = SerialImporterAndDeliveryService();
   final pushService = PushNotificationService();
+  final mediaService = FirebaseStorageMediaService();
 
   await pushService.initialize();
+
+  // bool coverMigrationStarted = false;
+
+  // Future<void> runCoverMigrationIfNeeded(User? user) async {
+  //   if (user == null || coverMigrationStarted) return;
+  //   coverMigrationStarted = true;
+  //   try {
+  //     final count = await migrateGutenbergBookCoversToFirebaseStorage(
+  //       firestore: FirebaseFirestore.instance,
+  //       mediaService: mediaService,
+  //     );
+  //     debugPrint(
+  //       '[Main] Mirrored $count Gutenberg book covers to Firebase Storage.',
+  //     );
+  //   } catch (e) {
+  //     coverMigrationStarted = false;
+  //     debugPrint('[Main] Book cover migration skipped/failed: $e');
+  //   }
+  // }
 
   String? lastSyncedUid;
   Future<void> syncUserSession(User? user) async {
@@ -100,6 +148,7 @@ void main() async {
     }
     serialService.startForegroundDeliveryScheduler(currentUser.uid);
     await syncUserSession(currentUser);
+    // unawaited(runCoverMigrationIfNeeded(currentUser));
   }
 
   // Keep FCM Installation ID synced whenever the user signs in or signs out
@@ -108,9 +157,9 @@ void main() async {
   });
 
   // try {
-  //   // await serialService.importCatalogFromGutendex(maxBooksToImport: 5);
+  //   // await serialService.importCatalogFromGutendex(maxBooksToImport: 5, context.read<FirebaseStorageMediaService>());
   //   // Fire-and-forget after services are created so UI renders immediately
-  //   serialService.importCatalogFromGutendex(maxBooksToImport: 10);
+  //   serialService.importCatalogFromGutendex(maxBooksToImport: 10, context.read<FirebaseStorageMediaService>());
   // } catch (e) {
   //   debugPrint('[Main] Gutendex initial import skipped due to error: $e');
   // }
@@ -130,9 +179,7 @@ void main() async {
         // Provider<GoogleDriveMediaService>(
         //   create: (_) => GoogleDriveMediaService(),
         // ),
-        Provider<FirebaseStorageMediaService>(
-          create: (_) => FirebaseStorageMediaService(),
-        ),
+        Provider<FirebaseStorageMediaService>.value(value: mediaService),
       ],
       child: const MyApp(),
     ),

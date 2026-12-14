@@ -169,17 +169,22 @@ class SerialImporterAndDeliveryService with WidgetsBindingObserver {
   ];
 
   /// 1. Populates Firestore `books` + `books/{bookId}/issues` from Gutendex API
-  /// (with direct Project Gutenberg fallback if Gutendex times out).
-  Future importCatalogFromGutendex({
+  /// (with direct Project Gutenberg fallback if Gutendex times out) and mirrors
+  /// book cover images into Firebase Storage.
+  Future<int> importCatalogFromGutendex({
     String? searchQuery,
     String? topic,
     int page = 1,
     int maxBooksToImport = 5,
+    FirebaseStorageMediaService? storageMediaService,
   }) async {
+    final mediaService = storageMediaService ?? FirebaseStorageMediaService();
+
     debugPrint(
       '[GutendexImporter] Starting catalog import '
       '(searchQuery: $searchQuery, topic: $topic, page: $page, maxBooks: $maxBooksToImport)',
     );
+
     List dtos = [];
     final useStarterIds =
         (searchQuery == null || searchQuery.trim().isEmpty) &&
@@ -228,12 +233,14 @@ class SerialImporterAndDeliveryService with WidgetsBindingObserver {
     }
 
     int importedCount = 0;
+
     for (final rawDto in dtos.take(maxBooksToImport)) {
       final dto = rawDto as GutendexBookDto;
       final bookId = 'gutenberg_${dto.gutendexId}';
       debugPrint(
         '[GutendexImporter] Processing "$bookId" ("${dto.title}" by ${dto.author})...',
       );
+
       try {
         final existing = await _booksCol.doc(bookId).get();
         if (existing.exists) {
@@ -258,6 +265,26 @@ class SerialImporterAndDeliveryService with WidgetsBindingObserver {
           '[GutendexImporter] Split "$bookId" into ${splitIssues.length} issues.',
         );
 
+        String resolvedCoverUrl = dto.coverUrl ?? '';
+        if (resolvedCoverUrl.isNotEmpty) {
+          try {
+            final mirroredUrl = await mediaService.mirrorBookCoverFromUrl(
+              bookId: bookId,
+              sourceUrl: resolvedCoverUrl,
+            );
+            if (mirroredUrl != null && mirroredUrl.isNotEmpty) {
+              resolvedCoverUrl = mirroredUrl;
+              debugPrint(
+                '[GutendexImporter] Mirrored cover for "$bookId" to Firebase Storage.',
+              );
+            }
+          } catch (coverErr) {
+            debugPrint(
+              '[GutendexImporter] Cover mirror skipped for "$bookId", keeping source URL: $coverErr',
+            );
+          }
+        }
+
         final book = BookModel(
           id: bookId,
           gutendexId: dto.gutendexId,
@@ -265,7 +292,7 @@ class SerialImporterAndDeliveryService with WidgetsBindingObserver {
           author: dto.author,
           releaseYear: dto.releaseYear,
           summary: dto.summary,
-          coverUrl: dto.coverUrl,
+          coverUrl: resolvedCoverUrl,
           textDownloadUrl: dto.plainTextUrl,
           genres: List.from(dto.genres).cast(),
           totalIssues: splitIssues.length,
@@ -286,10 +313,12 @@ class SerialImporterAndDeliveryService with WidgetsBindingObserver {
           final issue = item as SerialIssueModel;
           batch.set(issuesCol.doc('issue_${issue.issueNumber}'), issue.toMap());
         }
+
         debugPrint(
           '[GutendexImporter] Committing ${splitIssues.length} issues for "$bookId"...',
         );
         await batch.commit();
+
         importedCount++;
         debugPrint(
           '[GutendexImporter] Successfully imported "$bookId" ($importedCount/$maxBooksToImport).',

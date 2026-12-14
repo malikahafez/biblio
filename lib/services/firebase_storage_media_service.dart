@@ -5,6 +5,7 @@ import 'package:cryptography/cryptography.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:http/http.dart' as http;
 
 class FirebaseStorageMediaService {
   static const String _dedicatedFolderName = 'BiblioAppMedia';
@@ -233,5 +234,89 @@ class FirebaseStorageMediaService {
 
     final clearBytes = await algorithm.decrypt(secretBox, secretKey: secretKey);
     return Uint8List.fromList(clearBytes);
+  }
+
+  /// Downloads a book cover image from an external URL (such as Gutenberg)
+  /// and uploads it to Firebase Storage under BiblioAppMedia/book_covers/.
+  /// Returns the Firebase Storage download URL, or null if download/upload fails.
+  Future<String?> mirrorBookCoverFromUrl({
+    required String bookId,
+    required String sourceUrl,
+    http.Client? httpClient,
+  }) async {
+    if (bookId.trim().isEmpty || sourceUrl.trim().isEmpty) return null;
+
+    // Skip if already stored in Firebase Storage
+    if (sourceUrl.contains('firebasestorage.googleapis.com') ||
+        sourceUrl.contains('firebasestorage.app')) {
+      return sourceUrl;
+    }
+
+    final client = httpClient ?? http.Client();
+    try {
+      final response = await client
+          .get(Uri.parse(sourceUrl.trim()))
+          .timeout(const Duration(seconds: 15));
+
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        return null;
+      }
+
+      final bytes = response.bodyBytes;
+      if (bytes.isEmpty) return null;
+
+      if (bytes.lengthInBytes > _maxUploadBytes) {
+        final limitMb = (_maxUploadBytes / (1024 * 1024)).round();
+        throw ArgumentError('Cover image exceeds the $limitMb MB upload limit.');
+      }
+
+      final contentType = _detectImageContentType(
+        headerContentType: response.headers['content-type'],
+        url: sourceUrl,
+      );
+      final ext = contentType == 'image/png'
+          ? 'png'
+          : contentType == 'image/webp'
+              ? 'webp'
+              : 'jpg';
+
+      final safeBookId = bookId.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+      final storagePath =
+          '$_dedicatedFolderName/book_covers/book_cover_$safeBookId.$ext';
+
+      final ref = _storage.ref(storagePath);
+      await ref.putData(
+        bytes,
+        SettableMetadata(
+          contentType: contentType,
+          cacheControl: 'public, max-age=86400',
+          customMetadata: {
+            'bookId': bookId,
+            'sourceUrl': sourceUrl,
+          },
+        ),
+      );
+
+      final downloadUrl = await ref.getDownloadURL();
+      return buildDirectViewUrl(downloadUrl);
+    } finally {
+      if (httpClient == null) {
+        client.close();
+      }
+    }
+  }
+
+  String _detectImageContentType({
+    String? headerContentType,
+    required String url,
+  }) {
+    final normalizedHeader = (headerContentType ?? '').toLowerCase();
+    if (normalizedHeader.startsWith('image/png') || url.toLowerCase().endsWith('.png')) {
+      return 'image/png';
+    }
+    if (normalizedHeader.startsWith('image/webp') || url.toLowerCase().endsWith('.webp')) {
+      return 'image/webp';
+    }
+    return 'image/jpeg';
   }
 }

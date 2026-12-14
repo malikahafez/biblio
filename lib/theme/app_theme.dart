@@ -62,7 +62,7 @@ class AppTheme {
   static ThemeData get lightTheme {
     const customColors = AppCustomColors(
       surfaceCard: Color(0xFFF2F2F2),
-      topBarBackground: Color(0xFFD6D6D6),
+      topBarBackground: Color.fromARGB(255, 255, 255, 255),
       inputFill: Color(0xFFECECEC),
       unreadNotificationBg: Color(0xFFD2ECE9),
       readNotificationBg: Color(0xFFE5E5E5),
@@ -80,7 +80,7 @@ class AppTheme {
         surface: Colors.white,
       ),
       appBarTheme: const AppBarTheme(
-        backgroundColor: Color(0xFFD6D6D6),
+        backgroundColor: Color.fromARGB(255, 255, 255, 255),
         foregroundColor: Color(0xFF333333),
         elevation: 0,
       ),

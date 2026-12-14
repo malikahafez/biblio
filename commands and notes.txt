@@ -13,6 +13,7 @@ flutter pub add epubx
 flutter pub add firebase_messaging
 flutter pub add flutter_local_notifications
 
+
 flutter run
 
 To get SHA1 for android fingerprint for firestore:

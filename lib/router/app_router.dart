@@ -23,13 +23,13 @@ import '../screens/profile/account_screen.dart';
 import '../screens/read/my_serials_screen.dart';
 import '../screens/read/reading_mode_screen.dart';
 import '../screens/read/serial_detail_screen.dart';
-// import '../screens/tbr/tbr_list_detail_screen.dart';
 import '../screens/tbr/tbr_lists_screen.dart';
 import '../services/auth_firestore_service.dart';
+import '../services/push_notification_service.dart';
 import '../services/serial_cache_service.dart';
 import '../services/serial_importer_and_delivery_service.dart';
-import '../services/push_notification_service.dart';
 import '../utils/share_links.dart';
+import '../widgets/app_bottom_nav_bar.dart';
 import '../widgets/monthly_issues_chart.dart';
 
 class GoRouterRefreshStream extends ChangeNotifier {
@@ -44,7 +44,6 @@ class GoRouterRefreshStream extends ChangeNotifier {
       _activeUid = initialUser.uid;
       unawaited(_bindUserFid(initialUser.uid));
     }
-
     _subscription = authService.authStateChanges
         .map((user) => user?.uid)
         .distinct()
@@ -53,11 +52,7 @@ class GoRouterRefreshStream extends ChangeNotifier {
             _activeUid = uid;
             await _bindUserFid(uid);
           } else {
-            // final previousUid = _activeUid;
             _activeUid = null;
-            // if (previousUid != null && previousUid.isNotEmpty) {
-            //   await pushService.removeCurrentDeviceRegistration(previousUid);
-            // }
           }
           notifyListeners();
         });
@@ -114,8 +109,6 @@ class AppRouter {
       final path = state.matchedLocation;
       final isAuthRoute = path == '/login' || path == '/signup';
 
-      // Normalize external deep links (biblio://... and https://biblio.app/...)
-      // while leaving internal GoRouter routes untouched.
       final normalized = BiblioShareLinks.normalizeIncomingUriToRoute(
         state.uri,
       );
@@ -183,7 +176,6 @@ class AppRouter {
           return SignUpScreen(onNavigateToLogin: () => context.go(loginTarget));
         },
       ),
-
       // 1. Shared Book Link: https://biblio.app/book/:bookId
       GoRoute(
         path: '/book/:bookId',
@@ -225,7 +217,6 @@ class AppRouter {
           );
         },
       ),
-
       // 2. Shared TBR List Link: https://biblio.app/tbr?uid=...&listId=...
       GoRoute(
         path: '/tbr',
@@ -247,7 +238,6 @@ class AppRouter {
           );
         },
       ),
-
       // 2b. Path-style TBR Link: https://biblio.app/tbr/:ownerUid/:listId
       GoRoute(
         path: '/tbr/:ownerUid/:listId',
@@ -262,7 +252,6 @@ class AppRouter {
           );
         },
       ),
-
       // 3. Public & Private Book Club Invite Link: https://biblio.app/club/:clubId?code=...
       GoRoute(
         path: '/club/:clubId',
@@ -273,7 +262,6 @@ class AppRouter {
           return ClubInviteResolverScreen(clubId: clubId, inviteCode: code);
         },
       ),
-
       // 4. Invite-Code Direct Link: https://biblio.app/join/:inviteCode or /join?code=...
       GoRoute(
         path: '/join',
@@ -291,7 +279,6 @@ class AppRouter {
           return ClubInviteResolverScreen(inviteCode: code);
         },
       ),
-
       // Reader Route
       GoRoute(
         path: '/reader/:bookId',
@@ -301,13 +288,11 @@ class AppRouter {
           final bookId = state.pathParameters['bookId'] ?? '';
           final issueParam =
               int.tryParse(state.uri.queryParameters['issue'] ?? '1') ?? 1;
-
           return StreamBuilder(
             stream: authService.streamUserProfile(uid),
             builder: (context, userSnap) {
               final user = userSnap.data as AppUser?;
               final isPremium = user?.subscriptionStatus == 'premium';
-
               return StreamBuilder(
                 stream: authService.streamBooks(),
                 builder: (context, booksSnap) {
@@ -320,7 +305,6 @@ class AppRouter {
                       : null;
                   final totalIssues = (book?.totalIssues ?? 1).clamp(1, 9999);
                   final clampedIssue = issueParam.clamp(1, totalIssues);
-
                   return StreamBuilder(
                     stream: serialService.streamSchedule(uid, bookId),
                     builder: (context, schedSnap) {
@@ -329,7 +313,6 @@ class AppRouter {
                       final isPaused = schedule?.status == 'paused';
                       final highestDownloaded =
                           schedule?.highestDownloadedIssue ?? 1;
-
                       final cachedIssue = cacheService.getCachedIssue(
                         bookId,
                         clampedIssue,
@@ -338,7 +321,6 @@ class AppRouter {
                           ? cachedIssue.content
                           : 'Issue $clampedIssue has not been downloaded yet.\n\n'
                                 'Issues are delivered on your schedule and cached locally once downloaded.';
-
                       return ReadingModeScreen(
                         bookId: bookId,
                         bookTitle: book?.title ?? 'Serial',
@@ -390,45 +372,53 @@ class AppRouter {
           );
         },
       ),
-
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) {
-          return Scaffold(
-            body: navigationShell,
-            bottomNavigationBar: BottomNavigationBar(
-              currentIndex: navigationShell.currentIndex,
-              type: BottomNavigationBarType.fixed,
-              onTap: (index) => navigationShell.goBranch(
-                index,
-                initialLocation: index == navigationShell.currentIndex,
-              ),
-              items: const [
-                BottomNavigationBarItem(
-                  icon: Icon(Icons.home_outlined),
-                  activeIcon: Icon(Icons.home),
-                  label: 'Home',
+          final uid = authService.currentFirebaseUser?.uid ?? '';
+          final size = MediaQuery.sizeOf(context);
+          final isHorizontal = size.width > size.height || size.width >= 720;
+
+          return StreamBuilder(
+            stream: authService.streamUserProfile(uid),
+            builder: (context, userSnap) {
+              final user = userSnap.data as AppUser?;
+              final avatarUrl = (user?.profileImageUrl.isNotEmpty ?? false)
+                  ? user!.profileImageUrl
+                  : null;
+
+              void onTabTap(int index) {
+                navigationShell.goBranch(
+                  index,
+                  initialLocation: index == navigationShell.currentIndex,
+                );
+              }
+
+              if (isHorizontal) {
+                return Scaffold(
+                  body: Row(
+                    children: [
+                      AppBottomNavBar(
+                        axis: Axis.vertical,
+                        currentIndex: navigationShell.currentIndex,
+                        userAvatarUrl: avatarUrl,
+                        onTap: onTabTap,
+                      ),
+                      Expanded(child: navigationShell),
+                    ],
+                  ),
+                );
+              }
+
+              return Scaffold(
+                body: navigationShell,
+                bottomNavigationBar: AppBottomNavBar(
+                  axis: Axis.horizontal,
+                  currentIndex: navigationShell.currentIndex,
+                  userAvatarUrl: avatarUrl,
+                  onTap: onTabTap,
                 ),
-                BottomNavigationBarItem(
-                  icon: Icon(Icons.search),
-                  label: 'Explore',
-                ),
-                BottomNavigationBarItem(
-                  icon: Icon(Icons.menu_book_outlined),
-                  activeIcon: Icon(Icons.menu_book),
-                  label: 'Read',
-                ),
-                BottomNavigationBarItem(
-                  icon: Icon(Icons.groups_outlined),
-                  activeIcon: Icon(Icons.groups),
-                  label: 'Clubs',
-                ),
-                BottomNavigationBarItem(
-                  icon: Icon(Icons.person_outline),
-                  activeIcon: Icon(Icons.person),
-                  label: 'Account',
-                ),
-              ],
-            ),
+              );
+            },
           );
         },
         branches: [
@@ -478,7 +468,6 @@ class AppRouter {
               ),
             ],
           ),
-
           // Tab 1: Explore
           StatefulShellBranch(
             routes: [
@@ -575,7 +564,6 @@ class AppRouter {
               ),
             ],
           ),
-
           // Tab 2: Read (My Serials)
           StatefulShellBranch(
             routes: [
@@ -717,8 +705,6 @@ class AppRouter {
               ),
             ],
           ),
-
-          // Tab 3: Book Clubs
           // Tab 3: Book Clubs
           StatefulShellBranch(
             routes: [
@@ -887,7 +873,6 @@ class AppRouter {
               ),
             ],
           ),
-
           // Tab 4: Account
           StatefulShellBranch(
             routes: [
@@ -964,9 +949,7 @@ class AppRouter {
                                       await pushService
                                           .removeCurrentDeviceRegistration(uid)
                                           .timeout(const Duration(seconds: 3));
-                                    } catch (_) {
-                                      // Never block or delay logout if token cleanup fails
-                                    }
+                                    } catch (_) {}
                                   }
                                   await authService.signOut();
                                   if (context.mounted) {

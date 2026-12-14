@@ -20,16 +20,42 @@ class _MainShellState extends State<MainShell> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: IndexedStack(
-        index: _selectedIndex,
-        children: widget.tabPages,
-      ),
-      bottomNavigationBar: AppBottomNavBar(
-        currentIndex: _selectedIndex,
-        userAvatarUrl: widget.userAvatarUrl,
-        onTap: (index) => setState(() => _selectedIndex = index),
-      ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isHorizontal = constraints.maxWidth > constraints.maxHeight ||
+            constraints.maxWidth >= 720;
+
+        final indexedContent = IndexedStack(
+          index: _selectedIndex,
+          children: widget.tabPages,
+        );
+
+        if (isHorizontal) {
+          return Scaffold(
+            body: Row(
+              children: [
+                AppBottomNavBar(
+                  axis: Axis.vertical,
+                  currentIndex: _selectedIndex,
+                  userAvatarUrl: widget.userAvatarUrl,
+                  onTap: (index) => setState(() => _selectedIndex = index),
+                ),
+                Expanded(child: indexedContent),
+              ],
+            ),
+          );
+        }
+
+        return Scaffold(
+          body: indexedContent,
+          bottomNavigationBar: AppBottomNavBar(
+            axis: Axis.horizontal,
+            currentIndex: _selectedIndex,
+            userAvatarUrl: widget.userAvatarUrl,
+            onTap: (index) => setState(() => _selectedIndex = index),
+          ),
+        );
+      },
     );
   }
 }

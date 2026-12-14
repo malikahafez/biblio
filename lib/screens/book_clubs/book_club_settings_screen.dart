@@ -1,10 +1,10 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
-
 import '../../models/app_models.dart';
 import '../../services/auth_firestore_service.dart';
 import '../../services/google_drive_media_service.dart';
@@ -64,6 +64,8 @@ class BookClubSettingsScreen extends StatefulWidget {
 }
 
 class _BookClubSettingsScreenState extends State<BookClubSettingsScreen> {
+  final ScrollController _scrollController = ScrollController();
+  bool _showChrome = true;
   bool _isUploadingCover = false;
   String? _localCoverUrl;
   bool _streamsInitialized = false;
@@ -72,6 +74,12 @@ class _BookClubSettingsScreenState extends State<BookClubSettingsScreen> {
   late final Stream _clubDetailStream;
   late final Stream _muteStream;
   late final Stream _usersStream;
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollController.addListener(_onScroll);
+  }
 
   @override
   void didChangeDependencies() {
@@ -83,6 +91,33 @@ class _BookClubSettingsScreenState extends State<BookClubSettingsScreen> {
       _clubDetailStream = _authService.streamClubDetail(widget.clubId);
       _muteStream = _authService.streamIsClubMuted(_uid, widget.clubId);
       _usersStream = _authService.streamUsersList();
+    }
+  }
+
+  @override
+  void dispose() {
+    _scrollController.removeListener(_onScroll);
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _onScroll() {
+    if (!_scrollController.hasClients) return;
+    final offset = _scrollController.offset;
+    final maxExtent = _scrollController.position.maxScrollExtent;
+    final direction = _scrollController.position.userScrollDirection;
+
+    bool nextShowChrome = _showChrome;
+    if (offset <= 12 || (maxExtent > 0 && offset >= maxExtent - 24)) {
+      nextShowChrome = true;
+    } else if (direction == ScrollDirection.reverse && offset > 32) {
+      nextShowChrome = false;
+    } else if (direction == ScrollDirection.forward) {
+      nextShowChrome = true;
+    }
+
+    if (nextShowChrome != _showChrome) {
+      setState(() => _showChrome = nextShowChrome);
     }
   }
 
@@ -124,6 +159,7 @@ class _BookClubSettingsScreenState extends State<BookClubSettingsScreen> {
     if (_isUploadingCover || widget.clubId.isEmpty) return;
     final source = await _chooseImageSourceSheet();
     if (source == null || !mounted) return;
+
     setState(() => _isUploadingCover = true);
     try {
       final driveService = context.read<GoogleDriveMediaService>();
@@ -287,6 +323,7 @@ class _BookClubSettingsScreenState extends State<BookClubSettingsScreen> {
       widget.onSelectBook!.call();
       return;
     }
+
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -315,9 +352,8 @@ class _BookClubSettingsScreenState extends State<BookClubSettingsScreen> {
                       contentPadding: EdgeInsets.zero,
                       title: Text(book.title),
                       subtitle: Text(book.author),
-                      trailing: isCurrent
-                          ? const Icon(Icons.check_circle)
-                          : null,
+                      trailing:
+                          isCurrent ? const Icon(Icons.check_circle) : null,
                       onTap: () async {
                         await authService.updateBookClubSettings(
                           clubId: widget.clubId,
@@ -385,72 +421,72 @@ class _BookClubSettingsScreenState extends State<BookClubSettingsScreen> {
                   ),
                 )
               : (hasCover
-                    ? Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          Image.network(
-                            resolvedCoverUrl!,
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, _, _) => Center(
-                              child: Icon(
-                                Icons.menu_book_outlined,
-                                size: 36,
-                                color: textMutedColor,
-                              ),
-                            ),
-                          ),
-                          Positioned(
-                            right: 10,
-                            bottom: 10,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 6,
-                              ),
-                              decoration: BoxDecoration(
-                                color: Colors.black.withValues(alpha: 0.65),
-                                borderRadius: BorderRadius.circular(20),
-                              ),
-                              child: const Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.photo_camera_outlined,
-                                    size: 14,
-                                    color: Colors.white,
-                                  ),
-                                  SizedBox(width: 4),
-                                  Text(
-                                    'Change cover',
-                                    style: TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 12,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                      )
-                    : Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            Icons.add_photo_alternate_outlined,
-                            size: 30,
-                            color: colorScheme.primary,
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            'Tap to upload club cover banner',
-                            style: TextStyle(
-                              fontSize: 13,
+                  ? Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        Image.network(
+                          resolvedCoverUrl!,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, _, _) => Center(
+                            child: Icon(
+                              Icons.menu_book_outlined,
+                              size: 36,
                               color: textMutedColor,
                             ),
                           ),
-                        ],
-                      )),
+                        ),
+                        Positioned(
+                          right: 10,
+                          bottom: 10,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.65),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.photo_camera_outlined,
+                                  size: 14,
+                                  color: Colors.white,
+                                ),
+                                SizedBox(width: 4),
+                                Text(
+                                  'Change cover',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    )
+                  : Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          Icons.add_photo_alternate_outlined,
+                          size: 30,
+                          color: colorScheme.primary,
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Tap to upload club cover banner',
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: textMutedColor,
+                          ),
+                        ),
+                      ],
+                    )),
         ),
       ),
     );
@@ -507,13 +543,11 @@ class _BookClubSettingsScreenState extends State<BookClubSettingsScreen> {
         final hasCover =
             resolvedCoverUrl != null && resolvedCoverUrl.trim().isNotEmpty;
         final genre = dbClub != null ? dbClub.genre : widget.genre;
-        final maxParticipants = dbClub != null
-            ? dbClub.maxParticipants
-            : widget.maxParticipants;
+        final maxParticipants =
+            dbClub != null ? dbClub.maxParticipants : widget.maxParticipants;
         final deadline = dbClub != null ? dbClub.deadline : widget.deadline;
-        final effectiveIsHost = dbClub != null
-            ? (dbClub.hostId == _uid)
-            : widget.isHost;
+        final effectiveIsHost =
+            dbClub != null ? (dbClub.hostId == _uid) : widget.isHost;
         final effectiveInviteLink = widget.inviteLink.isNotEmpty
             ? widget.inviteLink
             : 'https://biblio.app/clubs/${widget.clubId}';
@@ -530,7 +564,6 @@ class _BookClubSettingsScreenState extends State<BookClubSettingsScreen> {
                 final userById = {
                   for (final item in allUsers) (item as AppUser).uid: item,
                 };
-
                 final List resolvedMemberNames;
                 if (dbClub != null && dbClub.memberIds.isNotEmpty) {
                   resolvedMemberNames = dbClub.memberIds.map((memberId) {
@@ -567,20 +600,20 @@ class _BookClubSettingsScreenState extends State<BookClubSettingsScreen> {
                           final horizontalPadding = isWide
                               ? 40.0
                               : isTablet
-                              ? 36.0
-                              : isCompactPhone
-                              ? 16.0
-                              : 24.0;
+                                  ? 36.0
+                                  : isCompactPhone
+                                      ? 16.0
+                                      : 24.0;
                           final titleFontSize = isWide
                               ? 28.0
                               : isCompactPhone
-                              ? 22.0
-                              : 26.0;
+                                  ? 22.0
+                                  : 26.0;
                           final bannerHeight = isWide
                               ? 190.0
                               : isCompactPhone
-                              ? 125.0
-                              : 145.0;
+                                  ? 125.0
+                                  : 145.0;
 
                           final settingsListCard = Container(
                             decoration: BoxDecoration(
@@ -650,8 +683,8 @@ class _BookClubSettingsScreenState extends State<BookClubSettingsScreen> {
                                         _isUploadingCover
                                             ? 'Uploading...'
                                             : (hasCover
-                                                  ? 'Custom cover set'
-                                                  : 'Using book cover'),
+                                                ? 'Custom cover set'
+                                                : 'Using book cover'),
                                         style: TextStyle(
                                           color: colors.textMuted,
                                         ),
@@ -668,8 +701,8 @@ class _BookClubSettingsScreenState extends State<BookClubSettingsScreen> {
                                       onTap: _isUploadingCover
                                           ? null
                                           : () => _handleChangeClubCover(
-                                              _authService,
-                                            ),
+                                                _authService,
+                                              ),
                                     ),
                                     Divider(
                                       height: 1,
@@ -688,9 +721,9 @@ class _BookClubSettingsScreenState extends State<BookClubSettingsScreen> {
                                       onChanged: (v) async {
                                         await _authService
                                             .updateBookClubSettings(
-                                              clubId: widget.clubId,
-                                              isPrivate: v,
-                                            );
+                                          clubId: widget.clubId,
+                                          isPrivate: v,
+                                        );
                                         widget.onPrivacyChanged?.call(v);
                                       },
                                     ),
@@ -719,9 +752,9 @@ class _BookClubSettingsScreenState extends State<BookClubSettingsScreen> {
                                           if (val.isNotEmpty) {
                                             await _authService
                                                 .updateBookClubSettings(
-                                                  clubId: widget.clubId,
-                                                  name: val,
-                                                );
+                                              clubId: widget.clubId,
+                                              name: val,
+                                            );
                                             widget.onRenameClub?.call(val);
                                           }
                                         },
@@ -775,10 +808,10 @@ class _BookClubSettingsScreenState extends State<BookClubSettingsScreen> {
                                           final parsed = int.tryParse(val);
                                           await _authService
                                               .updateBookClubSettings(
-                                                clubId: widget.clubId,
-                                                updateMaxParticipants: true,
-                                                maxParticipants: parsed,
-                                              );
+                                            clubId: widget.clubId,
+                                            updateMaxParticipants: true,
+                                            maxParticipants: parsed,
+                                          );
                                           widget.onMaxParticipantsChanged?.call(
                                             parsed,
                                           );
@@ -826,13 +859,14 @@ class _BookClubSettingsScreenState extends State<BookClubSettingsScreen> {
                                         title: 'Club Genre',
                                         initialValue: genre ?? '',
                                         onSaved: (val) async {
-                                          final next = val.isEmpty ? null : val;
+                                          final next =
+                                              val.isEmpty ? null : val;
                                           await _authService
                                               .updateBookClubSettings(
-                                                clubId: widget.clubId,
-                                                updateGenre: true,
-                                                genre: next,
-                                              );
+                                            clubId: widget.clubId,
+                                            updateGenre: true,
+                                            genre: next,
+                                          );
                                           widget.onGenreChanged?.call(next);
                                         },
                                       ),
@@ -859,9 +893,10 @@ class _BookClubSettingsScreenState extends State<BookClubSettingsScreen> {
                                         final now = DateTime.now();
                                         final picked = await showDatePicker(
                                           context: context,
-                                          initialDate:
-                                              deadline ??
-                                              now.add(const Duration(days: 14)),
+                                          initialDate: deadline ??
+                                              now.add(
+                                                const Duration(days: 14),
+                                              ),
                                           firstDate: now,
                                           lastDate: now.add(
                                             const Duration(days: 365),
@@ -870,10 +905,10 @@ class _BookClubSettingsScreenState extends State<BookClubSettingsScreen> {
                                         if (picked != null) {
                                           await _authService
                                               .updateBookClubSettings(
-                                                clubId: widget.clubId,
-                                                updateDeadline: true,
-                                                deadline: picked,
-                                              );
+                                            clubId: widget.clubId,
+                                            updateDeadline: true,
+                                            deadline: picked,
+                                          );
                                           widget.onDeadlineChanged?.call(
                                             picked,
                                           );
@@ -909,9 +944,15 @@ class _BookClubSettingsScreenState extends State<BookClubSettingsScreen> {
 
                           return Column(
                             children: [
-                              PageTopBar(
-                                showBackButton: true,
-                                onBackPressed: _handleBackFromSettings,
+                              AnimatedSize(
+                                duration: const Duration(milliseconds: 220),
+                                curve: Curves.easeInOut,
+                                child: _showChrome
+                                    ? PageTopBar(
+                                        showBackButton: true,
+                                        onBackPressed: _handleBackFromSettings,
+                                      )
+                                    : const SizedBox.shrink(),
                               ),
                               SizedBox(height: isShortViewport ? 8 : 14),
                               Padding(
@@ -931,6 +972,7 @@ class _BookClubSettingsScreenState extends State<BookClubSettingsScreen> {
                               SizedBox(height: isShortViewport ? 10 : 16),
                               Expanded(
                                 child: SingleChildScrollView(
+                                  controller: _scrollController,
                                   padding: EdgeInsets.fromLTRB(
                                     horizontalPadding,
                                     0,

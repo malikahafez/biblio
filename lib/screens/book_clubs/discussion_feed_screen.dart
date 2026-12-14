@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import '../../models/app_models.dart';
@@ -33,6 +34,8 @@ class DiscussionFeedScreen extends StatefulWidget {
 }
 
 class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
+  final ScrollController _scrollController = ScrollController();
+  bool _showChrome = true;
   int _postLimit = 10;
   bool _streamsInitialized = false;
   late final AuthFirestoreService _authService;
@@ -45,6 +48,12 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
 
   // Prevents double-tap race conditions while Firestore transaction completes
   final Set<String> _inFlightReactions = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollController.addListener(_onScroll);
+  }
 
   @override
   void didChangeDependencies() {
@@ -60,6 +69,33 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
         widget.clubId,
         limit: _postLimit,
       );
+    }
+  }
+
+  @override
+  void dispose() {
+    _scrollController.removeListener(_onScroll);
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _onScroll() {
+    if (!_scrollController.hasClients) return;
+    final offset = _scrollController.offset;
+    final maxExtent = _scrollController.position.maxScrollExtent;
+    final direction = _scrollController.position.userScrollDirection;
+
+    bool nextShowChrome = _showChrome;
+    if (offset <= 12 || (maxExtent > 0 && offset >= maxExtent - 24)) {
+      nextShowChrome = true;
+    } else if (direction == ScrollDirection.reverse && offset > 32) {
+      nextShowChrome = false;
+    } else if (direction == ScrollDirection.forward) {
+      nextShowChrome = true;
+    }
+
+    if (nextShowChrome != _showChrome) {
+      setState(() => _showChrome = nextShowChrome);
     }
   }
 
@@ -421,8 +457,9 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
       builder: (context, userSnap) {
         final user = userSnap.data as AppUser?;
         final hideSpoilersByDefault = user?.hideSpoilersByDefault ?? true;
-        final currentUsername =
-            (user?.username.isNotEmpty ?? false) ? user!.username : 'Member';
+        final currentUsername = (user?.username.isNotEmpty ?? false)
+            ? user!.username
+            : 'Member';
         final currentAvatarUrl = (user?.profileImageUrl.isNotEmpty ?? false)
             ? user!.profileImageUrl
             : null;
@@ -485,28 +522,37 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
 
                               return Column(
                                 children: [
-                                  PageTopBar(
-                                    showBackButton: true,
-                                    onBackPressed: _handleBackFromDiscussions,
-                                    trailingAction:
-                                        (effectiveIsHost && !isClubEnded)
-                                            ? IconButton(
-                                                icon: Icon(
-                                                  Icons.add,
-                                                  size: 28,
-                                                  color: colorScheme.onSurface,
-                                                ),
-                                                onPressed: () =>
-                                                    _showNewHostPostDialog(
-                                                  effectiveIsHost:
-                                                      effectiveIsHost,
-                                                  isClubEnded: isClubEnded,
-                                                  authorName: currentUsername,
-                                                  authorAvatarUrl:
-                                                      currentAvatarUrl,
-                                                ),
-                                              )
-                                            : const SizedBox(width: 48),
+                                  AnimatedSize(
+                                    duration: const Duration(milliseconds: 220),
+                                    curve: Curves.easeInOut,
+                                    child: _showChrome
+                                        ? PageTopBar(
+                                            showBackButton: true,
+                                            onBackPressed:
+                                                _handleBackFromDiscussions,
+                                            trailingAction: (effectiveIsHost &&
+                                                    !isClubEnded)
+                                                ? IconButton(
+                                                    icon: Icon(
+                                                      Icons.add,
+                                                      size: 28,
+                                                      color:
+                                                          colorScheme.onSurface,
+                                                    ),
+                                                    onPressed: () =>
+                                                        _showNewHostPostDialog(
+                                                      effectiveIsHost:
+                                                          effectiveIsHost,
+                                                      isClubEnded: isClubEnded,
+                                                      authorName:
+                                                          currentUsername,
+                                                      authorAvatarUrl:
+                                                          currentAvatarUrl,
+                                                    ),
+                                                  )
+                                                : const SizedBox(width: 48),
+                                          )
+                                        : const SizedBox.shrink(),
                                   ),
                                   SizedBox(height: isShortViewport ? 8 : 14),
                                   Padding(
@@ -561,6 +607,7 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
                                     ),
                                   Expanded(
                                     child: ListView.builder(
+                                      controller: _scrollController,
                                       padding: EdgeInsets.symmetric(
                                         horizontal: horizontalPadding,
                                       ),
@@ -637,8 +684,8 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
                                           );
                                         }
 
-                                        final post =
-                                            dbPosts[index] as DiscussionPostModel;
+                                        final post = dbPosts[index]
+                                            as DiscussionPostModel;
                                         final authorUser =
                                             userById[post.authorId];
                                         final liveAvatarUrl = (authorUser
@@ -647,19 +694,18 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
                                                 false)
                                             ? authorUser!.profileImageUrl
                                             : post.authorAvatarUrl;
-                                        final liveAuthorName = (authorUser
-                                                    ?.username.isNotEmpty ??
-                                                false)
-                                            ? authorUser!.username
-                                            : post.authorName;
+                                        final liveAuthorName =
+                                            (authorUser?.username.isNotEmpty ??
+                                                    false)
+                                                ? authorUser!.username
+                                                : post.authorName;
 
                                         return wrapFeedItem(
                                           StreamBuilder(
                                             stream: _getCommentsStream(post.id),
                                             builder: (context, commentsSnap) {
                                               final rawComments =
-                                                  (commentsSnap.data
-                                                          as List?) ??
+                                                  (commentsSnap.data as List?) ??
                                                       const [];
                                               final formattedReplies =
                                                   rawComments.map((item) {
@@ -697,17 +743,19 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
                                                                 ?.toString() ??
                                                             '')
                                                         : '';
-
                                                 return <String, dynamic>{
-                                                  'id': (c['id'] as String?) ??
-                                                      '',
-                                                  'authorName': liveReplyAuthor,
+                                                  'id':
+                                                      (c['id'] as String?) ??
+                                                          '',
+                                                  'authorName':
+                                                      liveReplyAuthor,
                                                   'replyToAuthor':
                                                       c['replyToAuthor']
                                                           as String?,
-                                                  'bodyText': (c['bodyText']
-                                                          as String?) ??
-                                                      '',
+                                                  'bodyText':
+                                                      (c['bodyText']
+                                                              as String?) ??
+                                                          '',
                                                   'containsSpoiler':
                                                       (c['containsSpoiler']
                                                               as bool?) ??

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:provider/provider.dart';
-
 import '../../models/app_models.dart';
 import '../../services/auth_firestore_service.dart';
 import '../../theme/app_theme.dart';
@@ -27,6 +27,41 @@ class HomePageScreen extends StatefulWidget {
 
 class _HomePageScreenState extends State<HomePageScreen> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+  final ScrollController _scrollController = ScrollController();
+  bool _showChrome = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollController.addListener(_onScroll);
+  }
+
+  @override
+  void dispose() {
+    _scrollController.removeListener(_onScroll);
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _onScroll() {
+    if (!_scrollController.hasClients) return;
+    final offset = _scrollController.offset;
+    final maxExtent = _scrollController.position.maxScrollExtent;
+    final direction = _scrollController.position.userScrollDirection;
+
+    bool nextShowChrome = _showChrome;
+    if (offset <= 12 || (maxExtent > 0 && offset >= maxExtent - 24)) {
+      nextShowChrome = true;
+    } else if (direction == ScrollDirection.reverse && offset > 32) {
+      nextShowChrome = false;
+    } else if (direction == ScrollDirection.forward) {
+      nextShowChrome = true;
+    }
+
+    if (nextShowChrome != _showChrome) {
+      setState(() => _showChrome = nextShowChrome);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -38,8 +73,8 @@ class _HomePageScreenState extends State<HomePageScreen> {
     final drawerWidth = screenWidth < 380
         ? screenWidth * 0.78
         : screenWidth < 600
-        ? screenWidth * 0.68
-        : 380.0;
+            ? screenWidth * 0.68
+            : 380.0;
 
     return StreamBuilder(
       stream: authService.streamUserProfile(uid),
@@ -59,11 +94,10 @@ class _HomePageScreenState extends State<HomePageScreen> {
               stream: authService.streamUserSerialProgress(uid),
               builder: (context, progressSnap) {
                 final rawProgress = (progressSnap.data as List?) ?? const [];
-                final progressList =
-                    rawProgress
-                        .map((item) => item as SerialProgressModel)
-                        .toList()
-                      ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+                final progressList = rawProgress
+                    .map((item) => item as SerialProgressModel)
+                    .toList()
+                  ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
 
                 final activeSerials = progressList
                     .where((p) => p.status == 'subscribed')
@@ -74,6 +108,7 @@ class _HomePageScreenState extends State<HomePageScreen> {
                 final primaryBook = primaryEntry != null
                     ? bookById[primaryEntry.bookId]
                     : null;
+
                 final String? currentBookId = primaryEntry?.bookId;
                 final String? currentBookTitle = primaryBook?.title;
                 final double? currentProgress = primaryEntry?.progress;
@@ -128,18 +163,17 @@ class _HomePageScreenState extends State<HomePageScreen> {
                                             final notif =
                                                 notifications[index] as Map;
                                             return NotificationItemCard(
-                                              id:
-                                                  (notif['id'] as String?) ??
+                                              id: (notif['id'] as String?) ??
                                                   'notif_$index',
                                               title:
                                                   (notif['title'] as String?) ??
-                                                  'Notification',
+                                                      'Notification',
                                               body:
                                                   (notif['body'] as String?) ??
-                                                  '',
+                                                      '',
                                               isRead:
                                                   (notif['isRead'] as bool?) ??
-                                                  false,
+                                                      false,
                                               compact: true,
                                               onTap: () {
                                                 Navigator.pop(context);
@@ -181,19 +215,19 @@ class _HomePageScreenState extends State<HomePageScreen> {
                             final horizontalPadding = isWide
                                 ? 40.0
                                 : isTablet
-                                ? 36.0
-                                : isCompactPhone
-                                ? 16.0
-                                : 22.0;
+                                    ? 36.0
+                                    : isCompactPhone
+                                        ? 16.0
+                                        : 22.0;
                             final verticalPadding =
                                 isShortViewport || isCompactPhone ? 12.0 : 20.0;
                             final avatarRadius =
                                 isShortViewport || isCompactPhone ? 28.0 : 34.0;
                             final badgeStripHeight = (avatarRadius * 2) + 8;
-                            final jumpBackItemWidth = isCompactPhone
-                                ? 68.0
-                                : 78.0;
-                            final jumpBackStripHeight = (avatarRadius * 2) + 37;
+                            final jumpBackItemWidth =
+                                isCompactPhone ? 68.0 : 78.0;
+                            final jumpBackStripHeight =
+                                (avatarRadius * 2) + 37;
 
                             final primaryColumn = Column(
                               mainAxisSize: MainAxisSize.min,
@@ -231,8 +265,8 @@ class _HomePageScreenState extends State<HomePageScreen> {
                                       style: TextStyle(
                                         fontSize:
                                             isShortViewport || isCompactPhone
-                                            ? 16
-                                            : 20,
+                                                ? 16
+                                                : 20,
                                         fontWeight: FontWeight.bold,
                                       ),
                                     ),
@@ -273,8 +307,8 @@ class _HomePageScreenState extends State<HomePageScreen> {
                                             width: isCompactPhone ? 10 : 14,
                                           ),
                                           itemBuilder: (context, index) {
-                                            final badgeLabel = badges[index]
-                                                .toString();
+                                            final badgeLabel =
+                                                badges[index].toString();
                                             return Tooltip(
                                               message: badgeLabel,
                                               child: CircleAvatar(
@@ -329,8 +363,8 @@ class _HomePageScreenState extends State<HomePageScreen> {
                                             final coverUrl = book?.coverUrl;
                                             final title =
                                                 book?.title ?? entry.bookId;
-                                            final progressRatio = entry.progress
-                                                .clamp(0.0, 1.0);
+                                            final progressRatio =
+                                                entry.progress.clamp(0.0, 1.0);
 
                                             return GestureDetector(
                                               onTap: () => widget.onOpenReader(
@@ -346,14 +380,14 @@ class _HomePageScreenState extends State<HomePageScreen> {
                                                           colors.surfaceCard,
                                                       backgroundImage:
                                                           (coverUrl != null &&
-                                                              coverUrl
-                                                                  .isNotEmpty)
-                                                          ? NetworkImage(
-                                                              coverUrl,
-                                                            )
-                                                          : null,
-                                                      child:
-                                                          (coverUrl == null ||
+                                                                  coverUrl
+                                                                      .isNotEmpty)
+                                                              ? NetworkImage(
+                                                                  coverUrl,
+                                                                )
+                                                              : null,
+                                                      child: (coverUrl ==
+                                                                  null ||
                                                               coverUrl.isEmpty)
                                                           ? Icon(
                                                               Icons
@@ -368,12 +402,14 @@ class _HomePageScreenState extends State<HomePageScreen> {
                                                     SizedBox(
                                                       width:
                                                           jumpBackItemWidth -
-                                                          10,
-                                                      child: LinearProgressIndicator(
+                                                              10,
+                                                      child:
+                                                          LinearProgressIndicator(
                                                         value: progressRatio,
                                                         minHeight: 4,
-                                                        backgroundColor: colorScheme
-                                                            .surfaceContainerHighest,
+                                                        backgroundColor:
+                                                            colorScheme
+                                                                .surfaceContainerHighest,
                                                         color:
                                                             colorScheme.primary,
                                                       ),
@@ -399,38 +435,45 @@ class _HomePageScreenState extends State<HomePageScreen> {
                               ],
                             );
 
-                            return CustomScrollView(
-                              slivers: [
-                                SliverToBoxAdapter(
-                                  child: Container(
-                                    height: isShortViewport ? 44 : 52,
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                    ),
-                                    color: colors.topBarBackground,
-                                    child: Row(
-                                      mainAxisAlignment: MainAxisAlignment.end,
-                                      children: [
-                                        IconButton(
-                                          icon: Icon(
-                                            Icons.notifications_none_rounded,
-                                            size: 26,
-                                            color: colorScheme.onSurface,
+                            return Column(
+                              children: [
+                                AnimatedSize(
+                                  duration: const Duration(milliseconds: 220),
+                                  curve: Curves.easeInOut,
+                                  child: _showChrome
+                                      ? Container(
+                                          height: isShortViewport ? 44 : 52,
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 12,
                                           ),
-                                          onPressed: () => _scaffoldKey
-                                              .currentState
-                                              ?.openEndDrawer(),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
+                                          color: colors.topBarBackground,
+                                          child: Row(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.end,
+                                            children: [
+                                              IconButton(
+                                                icon: Icon(
+                                                  Icons
+                                                      .notifications_none_rounded,
+                                                  size: 26,
+                                                  color: colorScheme.onSurface,
+                                                ),
+                                                onPressed: () => _scaffoldKey
+                                                    .currentState
+                                                    ?.openEndDrawer(),
+                                              ),
+                                            ],
+                                          ),
+                                        )
+                                      : const SizedBox.shrink(),
                                 ),
-                                SliverPadding(
-                                  padding: EdgeInsets.symmetric(
-                                    horizontal: horizontalPadding,
-                                    vertical: verticalPadding,
-                                  ),
-                                  sliver: SliverToBoxAdapter(
+                                Expanded(
+                                  child: SingleChildScrollView(
+                                    controller: _scrollController,
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: horizontalPadding,
+                                      vertical: verticalPadding,
+                                    ),
                                     child: Center(
                                       child: isWide
                                           ? ConstrainedBox(
@@ -463,8 +506,7 @@ class _HomePageScreenState extends State<HomePageScreen> {
                                                 children: [
                                                   primaryColumn,
                                                   SizedBox(
-                                                    height:
-                                                        isShortViewport ||
+                                                    height: isShortViewport ||
                                                             isCompactPhone
                                                         ? 14
                                                         : 22,

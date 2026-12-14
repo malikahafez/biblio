@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 import '../../models/app_models.dart';
@@ -51,7 +52,8 @@ class _CreateBookClubScreenState extends State<CreateBookClubScreen> {
   final _nameController = TextEditingController();
   final _genreController = TextEditingController();
   final _maxMembersController = TextEditingController();
-
+  final ScrollController _scrollController = ScrollController();
+  bool _showChrome = true;
   late final String _draftClubKey;
   String? _selectedBookId;
   String? _coverUrl;
@@ -64,6 +66,7 @@ class _CreateBookClubScreenState extends State<CreateBookClubScreen> {
   @override
   void initState() {
     super.initState();
+    _scrollController.addListener(_onScroll);
     _draftClubKey = 'draft_${DateTime.now().millisecondsSinceEpoch}';
     if (widget.availableBooks.isNotEmpty) {
       final first = widget.availableBooks.first as Map;
@@ -73,10 +76,32 @@ class _CreateBookClubScreenState extends State<CreateBookClubScreen> {
 
   @override
   void dispose() {
+    _scrollController.removeListener(_onScroll);
+    _scrollController.dispose();
     _nameController.dispose();
     _genreController.dispose();
     _maxMembersController.dispose();
     super.dispose();
+  }
+
+  void _onScroll() {
+    if (!_scrollController.hasClients) return;
+    final offset = _scrollController.offset;
+    final maxExtent = _scrollController.position.maxScrollExtent;
+    final direction = _scrollController.position.userScrollDirection;
+
+    bool nextShowChrome = _showChrome;
+    if (offset <= 12 || (maxExtent > 0 && offset >= maxExtent - 24)) {
+      nextShowChrome = true;
+    } else if (direction == ScrollDirection.reverse && offset > 32) {
+      nextShowChrome = false;
+    } else if (direction == ScrollDirection.forward) {
+      nextShowChrome = true;
+    }
+
+    if (nextShowChrome != _showChrome) {
+      setState(() => _showChrome = nextShowChrome);
+    }
   }
 
   Future<ImageSource?> _chooseImageSourceSheet() async {
@@ -107,6 +132,7 @@ class _CreateBookClubScreenState extends State<CreateBookClubScreen> {
     if (_isUploadingCover || _isSubmitting) return;
     final source = await _chooseImageSourceSheet();
     if (source == null || !mounted) return;
+
     setState(() {
       _errorMessage = null;
       _isUploadingCover = true;
@@ -416,6 +442,7 @@ class _CreateBookClubScreenState extends State<CreateBookClubScreen> {
             .map((b) => (b as Map)['id']?.toString() ?? '')
             .where((id) => id.isNotEmpty)
             .toList();
+
         final String? effectiveSelectedBookId;
         if (_selectedBookId != null && validIds.contains(_selectedBookId)) {
           effectiveSelectedBookId = _selectedBookId;
@@ -429,14 +456,23 @@ class _CreateBookClubScreenState extends State<CreateBookClubScreen> {
           body: SafeArea(
             child: Column(
               children: [
-                const PageTopBar(showBackButton: true),
+                AnimatedSize(
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeInOut,
+                  child: _showChrome
+                      ? const PageTopBar(showBackButton: true)
+                      : const SizedBox.shrink(),
+                ),
                 Expanded(
                   child: LayoutBuilder(
                     builder: (context, constraints) {
                       final width = constraints.maxWidth;
+                      final height = constraints.maxHeight;
+
                       final isCompactPhone = width < 380;
                       final isTablet = width >= 600 && width < 840;
                       final isWide = width >= 840;
+                      final isShortViewport = height < 520;
 
                       final horizontalPadding = isWide
                           ? 40.0
@@ -445,18 +481,24 @@ class _CreateBookClubScreenState extends State<CreateBookClubScreen> {
                               : isCompactPhone
                                   ? 16.0
                                   : 24.0;
-                      final verticalPadding = isCompactPhone ? 16.0 : 24.0;
-                      final titleFontSize = isWide
-                          ? 28.0
-                          : isCompactPhone
-                              ? 22.0
-                              : 26.0;
-                      final fieldGap = isCompactPhone ? 14.0 : 18.0;
-                      final bannerHeight = isWide
-                          ? 200.0
-                          : isCompactPhone
-                              ? 130.0
-                              : 150.0;
+                      final verticalPadding =
+                          isShortViewport || isCompactPhone ? 12.0 : 24.0;
+                      final titleFontSize = isShortViewport
+                          ? 22.0
+                          : isWide
+                              ? 28.0
+                              : isCompactPhone
+                                  ? 22.0
+                                  : 26.0;
+                      final fieldGap =
+                          isShortViewport || isCompactPhone ? 14.0 : 18.0;
+                      final bannerHeight = isShortViewport
+                          ? 124.0
+                          : isWide
+                              ? 200.0
+                              : isCompactPhone
+                                  ? 130.0
+                                  : 150.0;
 
                       final textFieldsAndSubmit = Column(
                         mainAxisSize: MainAxisSize.min,
@@ -525,7 +567,11 @@ class _CreateBookClubScreenState extends State<CreateBookClubScreen> {
                               textMutedColor: colors.textMuted,
                             ),
                           ],
-                          SizedBox(height: isCompactPhone ? 22.0 : 28.0),
+                          SizedBox(
+                            height: isShortViewport || isCompactPhone
+                                ? 20.0
+                                : 28.0,
+                          ),
                           PrimaryButton(
                             text: 'Create Club',
                             isLoading: _isSubmitting,
@@ -537,6 +583,7 @@ class _CreateBookClubScreenState extends State<CreateBookClubScreen> {
                       );
 
                       return SingleChildScrollView(
+                        controller: _scrollController,
                         keyboardDismissBehavior:
                             ScrollViewKeyboardDismissBehavior.onDrag,
                         padding: EdgeInsets.symmetric(
@@ -563,7 +610,9 @@ class _CreateBookClubScreenState extends State<CreateBookClubScreen> {
                                             color: colorScheme.primary,
                                           ),
                                         ),
-                                        const SizedBox(height: 18),
+                                        SizedBox(
+                                          height: isShortViewport ? 12 : 18,
+                                        ),
                                         ErrorBanner(message: _errorMessage),
                                         Row(
                                           crossAxisAlignment:
@@ -625,7 +674,10 @@ class _CreateBookClubScreenState extends State<CreateBookClubScreen> {
                                           ),
                                         ),
                                         SizedBox(
-                                          height: isCompactPhone ? 16 : 22,
+                                          height:
+                                              isShortViewport || isCompactPhone
+                                                  ? 14
+                                                  : 22,
                                         ),
                                         ErrorBanner(message: _errorMessage),
                                         _buildCoverSection(

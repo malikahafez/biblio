@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import '../../models/app_models.dart';
@@ -45,6 +46,8 @@ class BookClubDetailScreen extends StatefulWidget {
 }
 
 class _BookClubDetailScreenState extends State<BookClubDetailScreen> {
+  final ScrollController _scrollController = ScrollController();
+  bool _showChrome = true;
   bool _streamsInitialized = false;
   late final AuthFirestoreService _authService;
   late final String _uid;
@@ -55,6 +58,12 @@ class _BookClubDetailScreenState extends State<BookClubDetailScreen> {
   late final Stream _latestPostStream;
   late final Stream _usersStream;
   final Map<String, Stream> _commentStreams = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollController.addListener(_onScroll);
+  }
 
   @override
   void didChangeDependencies() {
@@ -69,6 +78,33 @@ class _BookClubDetailScreenState extends State<BookClubDetailScreen> {
       _userProgressStream = _authService.streamUserSerialProgress(_uid);
       _latestPostStream = _authService.streamClubPosts(widget.clubId, limit: 1);
       _usersStream = _authService.streamUsersList();
+    }
+  }
+
+  @override
+  void dispose() {
+    _scrollController.removeListener(_onScroll);
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _onScroll() {
+    if (!_scrollController.hasClients) return;
+    final offset = _scrollController.offset;
+    final maxExtent = _scrollController.position.maxScrollExtent;
+    final direction = _scrollController.position.userScrollDirection;
+
+    bool nextShowChrome = _showChrome;
+    if (offset <= 12 || (maxExtent > 0 && offset >= maxExtent - 24)) {
+      nextShowChrome = true;
+    } else if (direction == ScrollDirection.reverse && offset > 32) {
+      nextShowChrome = false;
+    } else if (direction == ScrollDirection.forward) {
+      nextShowChrome = true;
+    }
+
+    if (nextShowChrome != _showChrome) {
+      setState(() => _showChrome = nextShowChrome);
     }
   }
 
@@ -253,8 +289,9 @@ class _BookClubDetailScreenState extends State<BookClubDetailScreen> {
         final user = userSnap.data as AppUser?;
         final effectiveHideSpoilers =
             user?.hideSpoilersByDefault ?? widget.hideSpoilersByDefault;
-        final currentUsername =
-            (user?.username.isNotEmpty ?? false) ? user!.username : 'Member';
+        final currentUsername = (user?.username.isNotEmpty ?? false)
+            ? user!.username
+            : 'Member';
 
         return StreamBuilder(
           stream: _clubDetailStream,
@@ -312,7 +349,8 @@ class _BookClubDetailScreenState extends State<BookClubDetailScreen> {
                         return StreamBuilder(
                           stream: _latestPostStream,
                           builder: (context, postsSnap) {
-                            final posts = (postsSnap.data as List?) ?? const [];
+                            final posts =
+                                (postsSnap.data as List?) ?? const [];
                             final newestPost = posts.isNotEmpty
                                 ? posts.first as DiscussionPostModel
                                 : null;
@@ -379,12 +417,11 @@ class _BookClubDetailScreenState extends State<BookClubDetailScreen> {
                                   ) {
                                     final c = item as Map;
                                     final createdAt = c['createdAt'];
-                                    final formattedDate =
-                                        createdAt is Timestamp
-                                            ? _formatPostDate(
-                                                createdAt.toDate(),
-                                              )
-                                            : '';
+                                    final formattedDate = createdAt is Timestamp
+                                        ? _formatPostDate(
+                                            createdAt.toDate(),
+                                          )
+                                        : '';
                                     final commentAuthorId =
                                         (c['authorId'] as String?) ?? '';
                                     final commentAuthor =
@@ -442,27 +479,41 @@ class _BookClubDetailScreenState extends State<BookClubDetailScreen> {
                                 body: SafeArea(
                                   child: Column(
                                     children: [
-                                      PageTopBar(
-                                        showBackButton: true,
-                                        onBackPressed:
-                                            _handleBackFromClubDetail,
-                                        trailingAction: IconButton(
-                                          icon: Icon(
-                                            Icons.settings_outlined,
-                                            size: 26,
-                                            color: colorScheme.onSurface,
-                                          ),
-                                          onPressed: widget.onOpenSettings,
-                                        ),
+                                      AnimatedSize(
+                                        duration:
+                                            const Duration(milliseconds: 220),
+                                        curve: Curves.easeInOut,
+                                        child: _showChrome
+                                            ? PageTopBar(
+                                                showBackButton: true,
+                                                onBackPressed:
+                                                    _handleBackFromClubDetail,
+                                                trailingAction: IconButton(
+                                                  icon: Icon(
+                                                    Icons.settings_outlined,
+                                                    size: 26,
+                                                    color:
+                                                        colorScheme.onSurface,
+                                                  ),
+                                                  onPressed:
+                                                      widget.onOpenSettings,
+                                                ),
+                                              )
+                                            : const SizedBox.shrink(),
                                       ),
                                       Expanded(
                                         child: LayoutBuilder(
                                           builder: (context, constraints) {
                                             final width = constraints.maxWidth;
+                                            final height =
+                                                constraints.maxHeight;
+
                                             final isCompactPhone = width < 380;
                                             final isTablet =
                                                 width >= 600 && width < 840;
                                             final isWide = width >= 840;
+                                            final isShortViewport =
+                                                height < 520;
 
                                             final horizontalPadding = isWide
                                                 ? 40.0
@@ -472,18 +523,26 @@ class _BookClubDetailScreenState extends State<BookClubDetailScreen> {
                                                         ? 16.0
                                                         : 24.0;
                                             final verticalPadding =
-                                                isCompactPhone ? 14.0 : 18.0;
-
-                                            final titleFontSize = isWide
-                                                ? 28.0
-                                                : isCompactPhone
+                                                isShortViewport ||
+                                                        isCompactPhone
+                                                    ? 12.0
+                                                    : 18.0;
+                                            final titleFontSize =
+                                                isShortViewport
                                                     ? 22.0
-                                                    : 26.0;
-                                            final sectionFontSize = isWide
-                                                ? 24.0
-                                                : isCompactPhone
-                                                    ? 20.0
-                                                    : 24.0;
+                                                    : isWide
+                                                        ? 28.0
+                                                        : isCompactPhone
+                                                            ? 22.0
+                                                            : 26.0;
+                                            final sectionFontSize =
+                                                isShortViewport
+                                                    ? 19.0
+                                                    : isWide
+                                                        ? 24.0
+                                                        : isCompactPhone
+                                                            ? 20.0
+                                                            : 24.0;
 
                                             final clubHeaderAndBook = Column(
                                               mainAxisSize: MainAxisSize.min,
@@ -503,8 +562,9 @@ class _BookClubDetailScreenState extends State<BookClubDetailScreen> {
                                                   ),
                                                 ),
                                                 SizedBox(
-                                                  height: isCompactPhone
-                                                      ? 14
+                                                  height: isShortViewport ||
+                                                          isCompactPhone
+                                                      ? 12
                                                       : 18,
                                                 ),
                                                 CurrentSerialCard(
@@ -533,8 +593,9 @@ class _BookClubDetailScreenState extends State<BookClubDetailScreen> {
                                                   ),
                                                 ),
                                                 SizedBox(
-                                                  height: isCompactPhone
-                                                      ? 10
+                                                  height: isShortViewport ||
+                                                          isCompactPhone
+                                                      ? 8
                                                       : 14,
                                                 ),
                                                 if (isClubEnded) ...[
@@ -611,6 +672,7 @@ class _BookClubDetailScreenState extends State<BookClubDetailScreen> {
                                             );
 
                                             return SingleChildScrollView(
+                                              controller: _scrollController,
                                               padding: EdgeInsets.symmetric(
                                                 horizontal: horizontalPadding,
                                                 vertical: verticalPadding,
@@ -652,10 +714,10 @@ class _BookClubDetailScreenState extends State<BookClubDetailScreen> {
                                                           children: [
                                                             clubHeaderAndBook,
                                                             SizedBox(
-                                                              height:
-                                                                  isCompactPhone
-                                                                      ? 18
-                                                                      : 22,
+                                                              height: isShortViewport ||
+                                                                      isCompactPhone
+                                                                  ? 14
+                                                                  : 22,
                                                             ),
                                                             discussionSection,
                                                           ],

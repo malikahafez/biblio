@@ -1,11 +1,10 @@
 import 'dart:async';
-
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
-
 import '../../services/auth_firestore_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/notification_item_card.dart';
@@ -19,11 +18,19 @@ class NotificationsScreen extends StatefulWidget {
 }
 
 class _NotificationsScreenState extends State<NotificationsScreen> {
+  final ScrollController _scrollController = ScrollController();
+  bool _showChrome = true;
   int _limit = 15;
   bool _fcmInitialized = false;
   StreamSubscription<String>? _tokenRefreshSub;
   StreamSubscription<RemoteMessage>? _foregroundMsgSub;
   StreamSubscription<RemoteMessage>? _openedAppSub;
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollController.addListener(_onScroll);
+  }
 
   @override
   void didChangeDependencies() {
@@ -60,12 +67,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
       _foregroundMsgSub = FirebaseMessaging.onMessage.listen((message) {
         if (!mounted) return;
-        final title =
-            message.notification?.title ??
+        final title = message.notification?.title ??
             (message.data['title'] as String?) ??
             'New Notification';
-        final body =
-            message.notification?.body ??
+        final body = message.notification?.body ??
             (message.data['body'] as String?) ??
             '';
         final route = _resolveRouteFromData(message.data);
@@ -106,10 +111,32 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
   @override
   void dispose() {
+    _scrollController.removeListener(_onScroll);
+    _scrollController.dispose();
     _tokenRefreshSub?.cancel();
     _foregroundMsgSub?.cancel();
     _openedAppSub?.cancel();
     super.dispose();
+  }
+
+  void _onScroll() {
+    if (!_scrollController.hasClients) return;
+    final offset = _scrollController.offset;
+    final maxExtent = _scrollController.position.maxScrollExtent;
+    final direction = _scrollController.position.userScrollDirection;
+
+    bool nextShowChrome = _showChrome;
+    if (offset <= 12 || (maxExtent > 0 && offset >= maxExtent - 24)) {
+      nextShowChrome = true;
+    } else if (direction == ScrollDirection.reverse && offset > 32) {
+      nextShowChrome = false;
+    } else if (direction == ScrollDirection.forward) {
+      nextShowChrome = true;
+    }
+
+    if (nextShowChrome != _showChrome) {
+      setState(() => _showChrome = nextShowChrome);
+    }
   }
 
   String? _resolveRouteFromData(Map<String, dynamic> data) {
@@ -143,7 +170,6 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   }) {
     final notifId = (item['id'] as String?) ?? '';
     final isRead = (item['isRead'] as bool?) ?? false;
-
     if (uid.isNotEmpty && notifId.isNotEmpty && !isRead) {
       authService.setNotificationRead(
         uid: uid,
@@ -151,7 +177,6 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         isRead: true,
       );
     }
-
     final data = item.map((k, v) => MapEntry(k.toString(), v));
     final route = _resolveRouteFromData(data);
     if (route != null) {
@@ -186,20 +211,26 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                 final horizontalPadding = isDesktop
                     ? 48.0
                     : isTablet
-                    ? 36.0
-                    : isCompactPhone
-                    ? 16.0
-                    : 24.0;
+                        ? 36.0
+                        : isCompactPhone
+                            ? 16.0
+                            : 24.0;
                 final titleFontSize = isDesktop
                     ? 28.0
                     : isCompactPhone
-                    ? 22.0
-                    : 26.0;
+                        ? 22.0
+                        : 26.0;
                 final headerGap = isShortViewport ? 12.0 : 18.0;
 
                 return Column(
                   children: [
-                    const PageTopBar(showBackButton: true),
+                    AnimatedSize(
+                      duration: const Duration(milliseconds: 220),
+                      curve: Curves.easeInOut,
+                      child: _showChrome
+                          ? const PageTopBar(showBackButton: true)
+                          : const SizedBox.shrink(),
+                    ),
                     SizedBox(height: headerGap),
                     Padding(
                       padding: EdgeInsets.symmetric(
@@ -250,6 +281,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                               ),
                             )
                           : ListView.builder(
+                              controller: _scrollController,
                               padding: EdgeInsets.symmetric(
                                 horizontal: horizontalPadding,
                               ),
@@ -289,8 +321,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
                                 final item = notifications[index] as Map;
                                 final notifId = (item['id'] as String?) ?? '';
-                                final title =
-                                    (item['title'] as String?) ??
+                                final title = (item['title'] as String?) ??
                                     'Notification';
                                 final body = (item['body'] as String?) ?? '';
                                 final isRead =

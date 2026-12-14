@@ -2,6 +2,7 @@ import 'package:biblio/services/push_notification_service.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
@@ -55,6 +56,42 @@ class AccountScreen extends StatefulWidget {
 
 class _AccountScreenState extends State<AccountScreen> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+  // In State (or convert StatelessWidget to StatefulWidget):
+  final ScrollController _scrollController = ScrollController();
+  bool _showChrome = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollController.addListener(_onScroll);
+  }
+
+  @override
+  void dispose() {
+    _scrollController.removeListener(_onScroll);
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _onScroll() {
+    if (!_scrollController.hasClients) return;
+    final offset = _scrollController.offset;
+    final maxExtent = _scrollController.position.maxScrollExtent;
+    final direction = _scrollController.position.userScrollDirection;
+
+    bool nextShowChrome = _showChrome;
+    if (offset <= 12 || (maxExtent > 0 && offset >= maxExtent - 24)) {
+      nextShowChrome = true;
+    } else if (direction == ScrollDirection.reverse && offset > 32) {
+      nextShowChrome = false;
+    } else if (direction == ScrollDirection.forward) {
+      nextShowChrome = true;
+    }
+
+    if (nextShowChrome != _showChrome) {
+      setState(() => _showChrome = nextShowChrome);
+    }
+  }
 
   String _formatDate(DateTime date) {
     final day = date.day.toString().padLeft(2, '0');
@@ -667,7 +704,6 @@ class _AccountScreenState extends State<AccountScreen> {
         : screenWidth < 600
         ? screenWidth * 0.64
         : 340.0;
-
     final extraMenuItems = [
       'Setting 1',
       'Setting 2',
@@ -803,6 +839,7 @@ class _AccountScreenState extends State<AccountScreen> {
                                         onTap: _handleLogout,
                                       );
                                     }
+
                                     final label = extraMenuItems[index];
                                     return ListTile(
                                       contentPadding:
@@ -988,38 +1025,44 @@ class _AccountScreenState extends State<AccountScreen> {
                               ],
                             );
 
-                            return CustomScrollView(
-                              slivers: [
-                                SliverToBoxAdapter(
-                                  child: Container(
-                                    height: isShortViewport ? 44 : 52,
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                    ),
-                                    color: colors.topBarBackground,
-                                    child: Row(
-                                      mainAxisAlignment: MainAxisAlignment.end,
-                                      children: [
-                                        IconButton(
-                                          icon: Icon(
-                                            Icons.menu,
-                                            size: 28,
-                                            color: colorScheme.onSurface,
+                            return Column(
+                              children: [
+                                AnimatedSize(
+                                  duration: const Duration(milliseconds: 220),
+                                  curve: Curves.easeInOut,
+                                  child: _showChrome
+                                      ? Container(
+                                          height: isShortViewport ? 44 : 52,
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 12,
                                           ),
-                                          onPressed: () => _scaffoldKey
-                                              .currentState
-                                              ?.openEndDrawer(),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
+                                          color: colors.topBarBackground,
+                                          child: Row(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.end,
+                                            children: [
+                                              IconButton(
+                                                icon: Icon(
+                                                  Icons.menu,
+                                                  size: 28,
+                                                  color: colorScheme.onSurface,
+                                                ),
+                                                onPressed: () => _scaffoldKey
+                                                    .currentState
+                                                    ?.openEndDrawer(),
+                                              ),
+                                            ],
+                                          ),
+                                        )
+                                      : const SizedBox.shrink(),
                                 ),
-                                SliverPadding(
-                                  padding: EdgeInsets.symmetric(
-                                    horizontal: horizontalPadding,
-                                    vertical: verticalPadding,
-                                  ),
-                                  sliver: SliverToBoxAdapter(
+                                Expanded(
+                                  child: SingleChildScrollView(
+                                    controller: _scrollController,
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: horizontalPadding,
+                                      vertical: verticalPadding,
+                                    ),
                                     child: Center(
                                       child: isWide
                                           ? ConstrainedBox(

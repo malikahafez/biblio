@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:provider/provider.dart';
 import '../../models/app_models.dart';
 import '../../services/auth_firestore_service.dart';
@@ -46,16 +47,64 @@ class MyBookClubsScreen extends StatefulWidget {
 }
 
 class _MyBookClubsScreenState extends State<MyBookClubsScreen> {
+  final ScrollController _scrollController = ScrollController();
+  bool _showChrome = true;
+
   // null = overview ('My Book Clubs'), 'Participating' or 'Hosting' = full section list
   String? _expandedSection;
 
+  @override
+  void initState() {
+    super.initState();
+    _scrollController.addListener(_onScroll);
+  }
+
+  @override
+  void dispose() {
+    _scrollController.removeListener(_onScroll);
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _onScroll() {
+    if (!_scrollController.hasClients) return;
+    final offset = _scrollController.offset;
+    final maxExtent = _scrollController.position.maxScrollExtent;
+    final direction = _scrollController.position.userScrollDirection;
+
+    bool nextShowChrome = _showChrome;
+    if (offset <= 12 || (maxExtent > 0 && offset >= maxExtent - 24)) {
+      nextShowChrome = true;
+    } else if (direction == ScrollDirection.reverse && offset > 32) {
+      nextShowChrome = false;
+    } else if (direction == ScrollDirection.forward) {
+      nextShowChrome = true;
+    }
+
+    if (nextShowChrome != _showChrome) {
+      setState(() => _showChrome = nextShowChrome);
+    }
+  }
+
   void _openSection(String title, List items) {
-    setState(() => _expandedSection = title);
+    setState(() {
+      _expandedSection = title;
+      _showChrome = true;
+    });
+    if (_scrollController.hasClients) {
+      _scrollController.jumpTo(0);
+    }
     widget.onSeeAll?.call(title, items);
   }
 
   void _closeSection() {
-    setState(() => _expandedSection = null);
+    setState(() {
+      _expandedSection = null;
+      _showChrome = true;
+    });
+    if (_scrollController.hasClients) {
+      _scrollController.jumpTo(0);
+    }
   }
 
   Widget _buildSectionHeader({
@@ -151,10 +200,10 @@ class _MyBookClubsScreenState extends State<MyBookClubsScreen> {
     required String emptyMessage,
     required double titleFontSize,
     required bool isWide,
+    required bool isShortViewport,
   }) {
     final colorScheme = Theme.of(context).colorScheme;
     final colors = context.appColors;
-
     return ConstrainedBox(
       constraints: BoxConstraints(maxWidth: isWide ? 840 : 640),
       child: Column(
@@ -170,7 +219,7 @@ class _MyBookClubsScreenState extends State<MyBookClubsScreen> {
               ),
             ),
           ),
-          const SizedBox(height: 20),
+          SizedBox(height: isShortViewport ? 12 : 20),
           if (clubs.isEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 24),
@@ -228,9 +277,10 @@ class _MyBookClubsScreenState extends State<MyBookClubsScreen> {
                   .map((item) {
                 final c = item as BookClubModel;
                 final book = bookById[c.bookId];
-                final coverUrl = (c.coverUrl != null && c.coverUrl!.isNotEmpty)
-                    ? c.coverUrl
-                    : book?.coverUrl;
+                final coverUrl =
+                    (c.coverUrl != null && c.coverUrl!.isNotEmpty)
+                        ? c.coverUrl
+                        : book?.coverUrl;
                 final ratingVal =
                     book != null ? book.rating.round().clamp(0, 5) : 0;
                 return BookClubListItem(
@@ -249,9 +299,10 @@ class _MyBookClubsScreenState extends State<MyBookClubsScreen> {
                   .map((item) {
                 final c = item as BookClubModel;
                 final book = bookById[c.bookId];
-                final coverUrl = (c.coverUrl != null && c.coverUrl!.isNotEmpty)
-                    ? c.coverUrl
-                    : book?.coverUrl;
+                final coverUrl =
+                    (c.coverUrl != null && c.coverUrl!.isNotEmpty)
+                        ? c.coverUrl
+                        : book?.coverUrl;
                 final ratingVal =
                     book != null ? book.rating.round().clamp(0, 5) : 0;
                 return BookClubListItem(
@@ -283,184 +334,237 @@ class _MyBookClubsScreenState extends State<MyBookClubsScreen> {
               },
               child: Scaffold(
                 body: SafeArea(
-                  child: Column(
-                    children: [
-                      Container(
-                        height: 52,
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        color: colors.topBarBackground,
-                        child: Row(
-                          mainAxisAlignment: isSectionExpanded
-                              ? MainAxisAlignment.spaceBetween
-                              : MainAxisAlignment.end,
-                          children: [
-                            if (isSectionExpanded)
-                              IconButton(
-                                icon: Icon(
-                                  Icons.arrow_back,
-                                  size: 26,
-                                  color: colorScheme.onSurface,
-                                ),
-                                onPressed: _closeSection,
-                              ),
-                            IconButton(
-                              icon: Icon(
-                                Icons.add,
-                                size: 30,
-                                color: colorScheme.onSurface,
-                              ),
-                              onPressed: widget.onCreateClub,
-                            ),
-                          ],
-                        ),
-                      ),
-                      Expanded(
-                        child: LayoutBuilder(
-                          builder: (context, constraints) {
-                            final width = constraints.maxWidth;
-                            final isCompactPhone = width < 380;
-                            final isTablet = width >= 600 && width < 840;
-                            final isWide = width >= 840;
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final width = constraints.maxWidth;
+                      final height = constraints.maxHeight;
 
-                            final horizontalPadding = isWide
-                                ? 40.0
-                                : isTablet
-                                    ? 36.0
-                                    : isCompactPhone
-                                        ? 16.0
-                                        : 24.0;
-                            final verticalPadding =
-                                isCompactPhone ? 14.0 : 20.0;
-                            final titleFontSize = isWide
-                                ? 30.0
-                                : isCompactPhone
-                                    ? 24.0
-                                    : 28.0;
-                            final sectionFontSize =
-                                isCompactPhone ? 15.0 : 16.0;
+                      final isCompactPhone = width < 380;
+                      final isTablet = width >= 600 && width < 840;
+                      final isWide = width >= 840;
+                      final isShortViewport = height < 520;
 
-                            if (isSectionExpanded) {
-                              final isParticipatingSection =
-                                  _expandedSection == 'Participating';
-                              return SingleChildScrollView(
-                                padding: EdgeInsets.symmetric(
-                                  horizontal: horizontalPadding,
-                                  vertical: verticalPadding,
-                                ),
-                                child: Center(
-                                  child: _buildExpandedSectionContent(
-                                    context: context,
-                                    sectionTitle: _expandedSection!,
-                                    clubs: isParticipatingSection
-                                        ? resolvedParticipating
-                                        : resolvedHosted,
-                                    emptyMessage: isParticipatingSection
-                                        ? 'You have not joined any book clubs yet.'
-                                        : 'Tap + above to host your first book club.',
-                                    titleFontSize: titleFontSize,
-                                    isWide: isWide,
-                                  ),
-                                ),
-                              );
-                            }
+                      final horizontalPadding = isWide
+                          ? 40.0
+                          : isTablet
+                              ? 36.0
+                              : isCompactPhone
+                                  ? 16.0
+                                  : 24.0;
+                      final verticalPadding =
+                          isShortViewport || isCompactPhone ? 12.0 : 20.0;
+                      final titleFontSize = isShortViewport
+                          ? 22.0
+                          : isWide
+                              ? 30.0
+                              : isCompactPhone
+                                  ? 24.0
+                                  : 28.0;
+                      final sectionFontSize = isCompactPhone ? 15.0 : 16.0;
 
-                            final participatingSection = _buildClubSection(
-                              context: context,
-                              title: 'Participating',
-                              allItems: resolvedParticipating,
-                              previewItems: previewParticipating,
-                              emptyMessage:
-                                  'You have not joined any book clubs yet.',
-                              headerFontSize: sectionFontSize,
-                            );
-
-                            final hostingSection = _buildClubSection(
-                              context: context,
-                              title: 'Hosting',
-                              allItems: resolvedHosted,
-                              previewItems: previewHosted,
-                              emptyMessage:
-                                  'Tap + above to host your first book club.',
-                              headerFontSize: sectionFontSize,
-                            );
-
-                            return SingleChildScrollView(
-                              padding: EdgeInsets.symmetric(
-                                horizontal: horizontalPadding,
-                                vertical: verticalPadding,
-                              ),
-                              child: Center(
-                                child: isWide
-                                    ? ConstrainedBox(
-                                        constraints: const BoxConstraints(
-                                          maxWidth: 1080,
+                      return Column(
+                        children: [
+                          AnimatedSize(
+                            duration: const Duration(milliseconds: 220),
+                            curve: Curves.easeInOut,
+                            child: _showChrome
+                                ? Container(
+                                    height: isShortViewport ? 44 : 52,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                    ),
+                                    color: colors.topBarBackground,
+                                    child: Row(
+                                      mainAxisAlignment: isSectionExpanded
+                                          ? MainAxisAlignment.spaceBetween
+                                          : MainAxisAlignment.end,
+                                      children: [
+                                        if (isSectionExpanded)
+                                          IconButton(
+                                            icon: Icon(
+                                              Icons.arrow_back,
+                                              size: 26,
+                                              color: colorScheme.onSurface,
+                                            ),
+                                            onPressed: _closeSection,
+                                          ),
+                                        IconButton(
+                                          icon: Icon(
+                                            Icons.add,
+                                            size: 30,
+                                            color: colorScheme.onSurface,
+                                          ),
+                                          onPressed: widget.onCreateClub,
                                         ),
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.stretch,
-                                          children: [
-                                            Center(
-                                              child: Text(
-                                                'My Book Clubs',
-                                                style: TextStyle(
-                                                  fontSize: titleFontSize,
-                                                  fontWeight: FontWeight.bold,
-                                                  color: colorScheme.primary,
-                                                ),
-                                              ),
-                                            ),
-                                            const SizedBox(height: 24),
-                                            Row(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
-                                              children: [
-                                                Expanded(
-                                                  child: participatingSection,
-                                                ),
-                                                const SizedBox(width: 32),
-                                                Expanded(
-                                                  child: hostingSection,
-                                                ),
-                                              ],
-                                            ),
-                                          ],
-                                        ),
-                                      )
-                                    : ConstrainedBox(
-                                        constraints: const BoxConstraints(
-                                          maxWidth: 640,
-                                        ),
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Center(
-                                              child: Text(
-                                                'My Book Clubs',
-                                                style: TextStyle(
-                                                  fontSize: titleFontSize,
-                                                  fontWeight: FontWeight.bold,
-                                                  color: colorScheme.primary,
-                                                ),
-                                              ),
-                                            ),
-                                            SizedBox(
-                                              height: isCompactPhone ? 16 : 22,
-                                            ),
-                                            participatingSection,
-                                            SizedBox(
-                                              height: isCompactPhone ? 14 : 18,
-                                            ),
-                                            hostingSection,
-                                          ],
-                                        ),
+                                      ],
+                                    ),
+                                  )
+                                : const SizedBox.shrink(),
+                          ),
+                          Expanded(
+                            child: isSectionExpanded
+                                ? SingleChildScrollView(
+                                    controller: _scrollController,
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: horizontalPadding,
+                                      vertical: verticalPadding,
+                                    ),
+                                    child: Center(
+                                      child: _buildExpandedSectionContent(
+                                        context: context,
+                                        sectionTitle: _expandedSection!,
+                                        clubs:
+                                            _expandedSection == 'Participating'
+                                                ? resolvedParticipating
+                                                : resolvedHosted,
+                                        emptyMessage: _expandedSection ==
+                                                'Participating'
+                                            ? 'You have not joined any book clubs yet.'
+                                            : 'Tap + above to host your first book club.',
+                                        titleFontSize: titleFontSize,
+                                        isWide: isWide,
+                                        isShortViewport: isShortViewport,
                                       ),
-                              ),
-                            );
-                          },
-                        ),
-                      ),
-                    ],
+                                    ),
+                                  )
+                                : SingleChildScrollView(
+                                    controller: _scrollController,
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: horizontalPadding,
+                                      vertical: verticalPadding,
+                                    ),
+                                    child: Center(
+                                      child: isWide
+                                          ? ConstrainedBox(
+                                              constraints: const BoxConstraints(
+                                                maxWidth: 1080,
+                                              ),
+                                              child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.stretch,
+                                                children: [
+                                                  Center(
+                                                    child: Text(
+                                                      'My Book Clubs',
+                                                      style: TextStyle(
+                                                        fontSize: titleFontSize,
+                                                        fontWeight:
+                                                            FontWeight.bold,
+                                                        color:
+                                                            colorScheme.primary,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  SizedBox(
+                                                    height: isShortViewport
+                                                        ? 14
+                                                        : 24,
+                                                  ),
+                                                  Row(
+                                                    crossAxisAlignment:
+                                                        CrossAxisAlignment
+                                                            .start,
+                                                    children: [
+                                                      Expanded(
+                                                        child:
+                                                            _buildClubSection(
+                                                          context: context,
+                                                          title:
+                                                              'Participating',
+                                                          allItems:
+                                                              resolvedParticipating,
+                                                          previewItems:
+                                                              previewParticipating,
+                                                          emptyMessage:
+                                                              'You have not joined any book clubs yet.',
+                                                          headerFontSize:
+                                                              sectionFontSize,
+                                                        ),
+                                                      ),
+                                                      const SizedBox(width: 32),
+                                                      Expanded(
+                                                        child:
+                                                            _buildClubSection(
+                                                          context: context,
+                                                          title: 'Hosting',
+                                                          allItems:
+                                                              resolvedHosted,
+                                                          previewItems:
+                                                              previewHosted,
+                                                          emptyMessage:
+                                                              'Tap + above to host your first book club.',
+                                                          headerFontSize:
+                                                              sectionFontSize,
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ],
+                                              ),
+                                            )
+                                          : ConstrainedBox(
+                                              constraints: const BoxConstraints(
+                                                maxWidth: 640,
+                                              ),
+                                              child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  Center(
+                                                    child: Text(
+                                                      'My Book Clubs',
+                                                      style: TextStyle(
+                                                        fontSize: titleFontSize,
+                                                        fontWeight:
+                                                            FontWeight.bold,
+                                                        color:
+                                                            colorScheme.primary,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  SizedBox(
+                                                    height: isShortViewport ||
+                                                            isCompactPhone
+                                                        ? 14
+                                                        : 22,
+                                                  ),
+                                                  _buildClubSection(
+                                                    context: context,
+                                                    title: 'Participating',
+                                                    allItems:
+                                                        resolvedParticipating,
+                                                    previewItems:
+                                                        previewParticipating,
+                                                    emptyMessage:
+                                                        'You have not joined any book clubs yet.',
+                                                    headerFontSize:
+                                                        sectionFontSize,
+                                                  ),
+                                                  SizedBox(
+                                                    height: isShortViewport ||
+                                                            isCompactPhone
+                                                        ? 12
+                                                        : 18,
+                                                  ),
+                                                  _buildClubSection(
+                                                    context: context,
+                                                    title: 'Hosting',
+                                                    allItems: resolvedHosted,
+                                                    previewItems: previewHosted,
+                                                    emptyMessage:
+                                                        'Tap + above to host your first book club.',
+                                                    headerFontSize:
+                                                        sectionFontSize,
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                    ),
+                                  ),
+                          ),
+                        ],
+                      );
+                    },
                   ),
                 ),
               ),

@@ -50,7 +50,8 @@ void main() async {
   // Enable offline persistence & unlimited cache for social/metadata reads
   FirebaseFirestore.instance.settings = const Settings(
     persistenceEnabled: true,
-    cacheSizeBytes: Settings.CACHE_SIZE_UNLIMITED,
+    // cacheSizeBytes: Settings.CACHE_SIZE_UNLIMITED,
+    cacheSizeBytes: 40 * 1024 * 1024,//max caching of 40MB 
   );
 
   await Hive.initFlutter();

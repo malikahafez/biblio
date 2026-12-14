@@ -1,3 +1,4 @@
+import 'package:biblio/widgets/biblio_network_image.dart';
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
@@ -38,16 +39,7 @@ class BookItemCard extends StatelessWidget {
         ),
         child: Row(
           children: [
-            CircleAvatar(
-              radius: 26,
-              backgroundColor: colorScheme.surfaceContainerHighest,
-              backgroundImage: (coverUrl != null && coverUrl!.isNotEmpty)
-                  ? NetworkImage(coverUrl!)
-                  : null,
-              child: (coverUrl == null || coverUrl!.isEmpty)
-                  ? Icon(Icons.book, color: colors.textMuted)
-                  : null,
-            ),
+            BiblioAvatarImage(imageUrl: coverUrl, radius: 26, fallbackText: title,),
             const SizedBox(width: 14),
             Expanded(
               child: Column(

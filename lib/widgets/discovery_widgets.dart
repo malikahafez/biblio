@@ -1,3 +1,4 @@
+import 'package:biblio/widgets/biblio_network_image.dart';
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 
@@ -15,12 +16,16 @@ class DiscoveryTabSwitcher extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final colors = context.appColors;
+    final width = MediaQuery.sizeOf(context).width;
+    final isCompact = width < 380;
 
     return Row(
       children: [
         Expanded(
           child: _TabSegment(
             label: 'Serials',
+            height: isCompact ? 40 : 44,
+            fontSize: isCompact ? 14 : 15,
             isSelected: selectedIndex == 0,
             activeColor: colorScheme.primary,
             inactiveColor: colors.topBarBackground,
@@ -32,6 +37,8 @@ class DiscoveryTabSwitcher extends StatelessWidget {
         Expanded(
           child: _TabSegment(
             label: 'Book Clubs',
+            height: isCompact ? 40 : 44,
+            fontSize: isCompact ? 14 : 15,
             isSelected: selectedIndex == 1,
             activeColor: colorScheme.primary,
             inactiveColor: colors.topBarBackground,
@@ -47,6 +54,8 @@ class DiscoveryTabSwitcher extends StatelessWidget {
 
 class _TabSegment extends StatelessWidget {
   final String label;
+  final double height;
+  final double fontSize;
   final bool isSelected;
   final Color activeColor;
   final Color inactiveColor;
@@ -56,6 +65,8 @@ class _TabSegment extends StatelessWidget {
 
   const _TabSegment({
     required this.label,
+    required this.height,
+    required this.fontSize,
     required this.isSelected,
     required this.activeColor,
     required this.inactiveColor,
@@ -67,15 +78,18 @@ class _TabSegment extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
+      behavior: HitTestBehavior.opaque,
       onTap: onTap,
       child: Container(
-        height: 44,
+        height: height,
         alignment: Alignment.center,
         color: isSelected ? activeColor : inactiveColor,
         child: Text(
           label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: TextStyle(
-            fontSize: 15,
+            fontSize: fontSize,
             fontWeight: FontWeight.w600,
             color: isSelected ? activeTextColor : inactiveTextColor,
           ),
@@ -103,6 +117,8 @@ class DiscoverySearchBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.appColors;
     final colorScheme = Theme.of(context).colorScheme;
+    final width = MediaQuery.sizeOf(context).width;
+    final isCompact = width < 380;
 
     return TextField(
       controller: controller,
@@ -111,11 +127,19 @@ class DiscoverySearchBar extends StatelessWidget {
       textInputAction: TextInputAction.search,
       decoration: InputDecoration(
         hintText: hintText,
+        isDense: isCompact,
         filled: true,
         fillColor: colors.inputFill,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
+        contentPadding: EdgeInsets.symmetric(
+          horizontal: isCompact ? 14 : 18,
+          vertical: isCompact ? 10 : 13,
+        ),
         suffixIcon: IconButton(
-          icon: Icon(Icons.search_rounded, color: colors.textMuted),
+          icon: Icon(
+            Icons.search_rounded,
+            size: isCompact ? 20 : 22,
+            color: colors.textMuted,
+          ),
           onPressed: onSubmitted,
         ),
         border: OutlineInputBorder(
@@ -157,8 +181,17 @@ class TrendingStripSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
     final colors = context.appColors;
+    final screenWidth = MediaQuery.sizeOf(context).width;
+
+    final double avatarRadius = screenWidth < 380
+        ? 32.0
+        : screenWidth >= 720
+            ? 44.0
+            : 38.0;
+    final double itemWidth = (avatarRadius * 2) + 12;
+    final double stripHeight = (avatarRadius * 2) + 28;
+    final double spacing = screenWidth >= 720 ? 16.0 : 12.0;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -169,49 +202,36 @@ class TrendingStripSection extends StatelessWidget {
         ),
         const SizedBox(height: 12),
         SizedBox(
-          height: 108,
+          height: stripHeight,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             itemCount: items.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 12),
+            separatorBuilder: (_, _) => SizedBox(width: spacing),
             itemBuilder: (context, index) {
               final item = items[index];
               return GestureDetector(
+                behavior: HitTestBehavior.opaque,
                 onTap: () => onItemTap(item),
                 child: SizedBox(
-                  width: 72,
+                  width: itemWidth,
                   child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      CircleAvatar(
-                        radius: 42,
-                        backgroundColor: colors.surfaceCard,
-                        backgroundImage:
-                            (item.imageUrl != null && item.imageUrl!.isNotEmpty)
-                                ? NetworkImage(item.imageUrl!)
-                                : null,
-                        child: (item.imageUrl == null || item.imageUrl!.isEmpty)
-                            ? Icon(
-                                Icons.image_outlined,
-                                size: 20,
-                                color: colorScheme.primary,
-                              )
-                            : null,
+                      BiblioAvatarImage(
+                        imageUrl: item.imageUrl,
+                        radius: avatarRadius,
+                        fallbackText: item.title,
                       ),
-                      // const SizedBox(height: 8),
-                      // Container(
-                      //   height: 4,
-                      //   width: 64,
-                      //   decoration: BoxDecoration(
-                      //     color: colorScheme.primary,
-                      //     borderRadius: BorderRadius.circular(2),
-                      //   ),
-                      // ),
-                      const SizedBox(height: 5),
+                      const SizedBox(height: 6),
                       Text(
                         item.title,
                         maxLines: 1,
+                        textAlign: TextAlign.center,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 11, color: colors.textMuted),
+                        style: TextStyle(
+                          fontSize: screenWidth < 380 ? 10.5 : 11.5,
+                          color: colors.textMuted,
+                        ),
                       ),
                     ],
                   ),
@@ -243,21 +263,39 @@ class DiscoveryActionTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final colors = context.appColors;
+    final isCompact = MediaQuery.sizeOf(context).width < 380;
 
     return Column(
       children: [
         ListTile(
           onTap: onTap,
-          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
-          leading: Icon(icon, size: 22, color: colorScheme.onSurface),
+          dense: isCompact,
+          contentPadding: EdgeInsets.symmetric(
+            horizontal: isCompact ? 10 : 14,
+            vertical: isCompact ? 0 : 2,
+          ),
+          leading: Icon(
+            icon,
+            size: isCompact ? 20 : 22,
+            color: colorScheme.onSurface,
+          ),
           title: Text(
             title,
-            style: TextStyle(fontSize: 14, color: colorScheme.onSurface),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: isCompact ? 13 : 14,
+              color: colorScheme.onSurface,
+            ),
           ),
           trailing: Icon(Icons.chevron_right, color: colors.textMuted),
         ),
         if (showDivider)
-          Divider(height: 1, thickness: 0.7, color: colorScheme.outlineVariant),
+          Divider(
+            height: 1,
+            thickness: 0.7,
+            color: colorScheme.outlineVariant,
+          ),
       ],
     );
   }
@@ -302,23 +340,32 @@ class GenreGridSection extends StatelessWidget {
         const SizedBox(height: 12),
         LayoutBuilder(
           builder: (context, constraints) {
-            final crossAxisCount = constraints.maxWidth > 500 ? 6 : 4;
+            final maxWidth = constraints.maxWidth;
+            final crossAxisCount = maxWidth >= 720
+                ? 6
+                : maxWidth >= 520
+                    ? 5
+                    : 4;
+            final spacing = maxWidth >= 600 ? 12.0 : 10.0;
+            final childAspectRatio = maxWidth < 380 ? 0.78 : 0.85;
+
             return GridView.builder(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
               itemCount: genres.length,
               gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: crossAxisCount,
-                crossAxisSpacing: 10,
-                mainAxisSpacing: 10,
-                childAspectRatio: 0.85,
+                crossAxisSpacing: spacing,
+                mainAxisSpacing: spacing,
+                childAspectRatio: childAspectRatio,
               ),
               itemBuilder: (context, index) {
                 final genre = genres[index];
                 return GestureDetector(
+                  behavior: HitTestBehavior.opaque,
                   onTap: () => onGenreTap(genre),
                   child: Container(
-                    padding: const EdgeInsets.all(8),
+                    padding: EdgeInsets.all(maxWidth < 380 ? 6 : 8),
                     decoration: BoxDecoration(
                       color: colors.surfaceCard,
                       borderRadius: BorderRadius.circular(8),
@@ -327,30 +374,23 @@ class GenreGridSection extends StatelessWidget {
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         Expanded(
-                          child: Center(
-                            child: (genre.imageUrl != null &&
-                                    genre.imageUrl!.isNotEmpty)
-                                ? ClipRRect(
-                                    borderRadius: BorderRadius.circular(6),
-                                    child: Image.network(
-                                      genre.imageUrl!,
-                                      fit: BoxFit.cover,
-                                    ),
-                                  )
-                                : Icon(
-                                    Icons.image_outlined,
-                                    size: 24,
-                                    color: colors.textMuted,
-                                  ),
+                          child: SizedBox(
+                            width: double.infinity,
+                            child: BiblioNetworkImage(
+                              imageUrl: genre.imageUrl,
+                              borderRadius: BorderRadius.circular(6),
+                              fallbackIcon: Icons.auto_stories_rounded,
+                            ),
                           ),
                         ),
                         const SizedBox(height: 6),
                         Text(
                           genre.name,
                           maxLines: 1,
+                          textAlign: TextAlign.center,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: 11,
+                            fontSize: maxWidth < 380 ? 10 : 11,
                             fontWeight: FontWeight.w500,
                             color: colorScheme.onSurface,
                           ),

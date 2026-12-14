@@ -1,3 +1,4 @@
+import 'package:biblio/widgets/biblio_network_image.dart';
 import 'package:biblio/widgets/primary_button.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -528,6 +529,17 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                         final visibleReviews = _showAllReviews
                             ? allReviews
                             : allReviews.take(2).toList();
+                        final bool hasAlreadyReviewed =
+                            _uid.isNotEmpty &&
+                            allReviews.any((item) {
+                              final m = item as Map;
+                              final revOwner =
+                                  (m['reviewerId'] as String?) ??
+                                  (m['userId'] as String?) ??
+                                  (m['id'] as String?) ??
+                                  '';
+                              return revOwner == _uid;
+                            });
 
                         final reviewerName =
                             (user?.username.isNotEmpty ?? false)
@@ -636,17 +648,19 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                                                               null &&
                                                           displayCoverUrl
                                                               .isNotEmpty)
-                                                      ? Image.network(
-                                                          displayCoverUrl,
-                                                          fit: BoxFit.cover,
-                                                          errorBuilder:
-                                                              (_, _, _) => Icon(
-                                                                Icons
-                                                                    .menu_book_rounded,
-                                                                size: 42,
-                                                                color: colors
-                                                                    .textMuted,
+                                                      ? BiblioNetworkImage(
+                                                          imageUrl:
+                                                              displayCoverUrl,
+                                                          width: coverWidth,
+                                                          height: coverHeight,
+                                                          borderRadius:
+                                                              BorderRadius.circular(
+                                                                10,
                                                               ),
+                                                          fallbackIcon: Icons
+                                                              .menu_book_rounded,
+                                                          fallbackLabel:
+                                                              displayTitle,
                                                         )
                                                       : Icon(
                                                           Icons
@@ -816,18 +830,26 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                                                 ],
                                               ),
                                               TextButton.icon(
-                                                onPressed: () =>
-                                                    _openWriteReviewDialog(
-                                                      uid: _uid,
-                                                      reviewerName:
-                                                          reviewerName,
-                                                    ),
-                                                icon: const Icon(
-                                                  Icons.rate_review_outlined,
+                                                onPressed: hasAlreadyReviewed
+                                                    ? null
+                                                    : () =>
+                                                          _openWriteReviewDialog(
+                                                            uid: _uid,
+                                                            reviewerName:
+                                                                reviewerName,
+                                                          ),
+                                                icon: Icon(
+                                                  hasAlreadyReviewed
+                                                      ? Icons
+                                                            .check_circle_outline_rounded
+                                                      : Icons
+                                                            .rate_review_outlined,
                                                   size: 16,
                                                 ),
-                                                label: const Text(
-                                                  'Write review',
+                                                label: Text(
+                                                  hasAlreadyReviewed
+                                                      ? 'Reviewed'
+                                                      : 'Write review',
                                                 ),
                                               ),
                                             ],
@@ -899,6 +921,18 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                                                             0,
                                                       ),
                                                     );
+                                                final userReactions =
+                                                    (rev['userReactions']
+                                                        as Map?) ??
+                                                    const {};
+                                                final selectedReaction =
+                                                    _uid.isNotEmpty
+                                                    ? (userReactions[_uid]
+                                                              ?.toString() ??
+                                                          '')
+                                                    : (rev['selectedReaction']
+                                                              ?.toString() ??
+                                                          '');
 
                                                 return ReviewCard(
                                                   reviewerName:
@@ -929,6 +963,11 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                                                   hideSpoilerByDefault:
                                                       effectiveHideSpoilers,
                                                   reactions: reactions,
+                                                  selectedReaction:
+                                                      selectedReaction
+                                                          .isNotEmpty
+                                                      ? selectedReaction
+                                                      : null,
                                                   onReact: (key) {
                                                     if (reviewId.isNotEmpty) {
                                                       _authService

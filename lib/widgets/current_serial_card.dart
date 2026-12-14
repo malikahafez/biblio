@@ -1,4 +1,6 @@
+import 'package:biblio/widgets/biblio_network_image.dart';
 import 'package:flutter/material.dart';
+
 import '../theme/app_theme.dart';
 
 class CurrentSerialCard extends StatelessWidget {
@@ -52,7 +54,11 @@ class CurrentSerialCard extends StatelessWidget {
                       width: double.infinity,
                       color: colorScheme.surfaceContainerHighest,
                       child: (coverUrl != null && coverUrl!.isNotEmpty)
-                          ? Image.network(coverUrl!, fit: BoxFit.cover)
+                          ? BiblioNetworkImage(
+                              imageUrl: coverUrl,
+                              fallbackIcon: Icons.auto_stories_rounded,
+                              fallbackLabel: bookTitle,
+                            )
                           : Icon(
                               Icons.image_outlined,
                               size: 44,
@@ -77,7 +83,9 @@ class CurrentSerialCard extends StatelessWidget {
                       value: progress.clamp(0.0, 1.0),
                       minHeight: 6,
                       backgroundColor: colorScheme.surfaceContainerHighest,
-                      valueColor: AlwaysStoppedAnimation<Color>(colorScheme.primary),
+                      valueColor: AlwaysStoppedAnimation<Color>(
+                        colorScheme.primary,
+                      ),
                     ),
                   ),
                 ],

@@ -1,4 +1,6 @@
+import 'package:biblio/widgets/biblio_network_image.dart';
 import 'package:flutter/material.dart';
+
 import '../theme/app_theme.dart';
 
 class LibraryCardWidget extends StatelessWidget {
@@ -46,7 +48,10 @@ class LibraryCardWidget extends StatelessWidget {
                   height: 92,
                   color: colorScheme.primary.withValues(alpha: 0.25),
                   child: (avatarUrl != null && avatarUrl!.isNotEmpty)
-                      ? Image.network(avatarUrl!, fit: BoxFit.cover)
+                      ? BiblioNetworkImage(
+                          imageUrl: avatarUrl,
+                          fallbackIcon: Icons.person_rounded,
+                        )
                       : Icon(
                           Icons.person_rounded,
                           size: 46,
@@ -74,18 +79,12 @@ class LibraryCardWidget extends StatelessWidget {
                       fullName,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: colors.textMuted,
-                      ),
+                      style: TextStyle(fontSize: 13, color: colors.textMuted),
                     ),
                     const SizedBox(height: 4),
                     Text(
                       'joined since $joinedDate',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: colors.textMuted,
-                      ),
+                      style: TextStyle(fontSize: 12, color: colors.textMuted),
                     ),
                   ],
                 ),
@@ -104,18 +103,12 @@ class LibraryCardWidget extends StatelessWidget {
           const SizedBox(height: 16),
           Text(
             '$clubsJoinedCount book clubs joined',
-            style: TextStyle(
-              fontSize: 13,
-              color: colors.textMuted,
-            ),
+            style: TextStyle(fontSize: 13, color: colors.textMuted),
           ),
           const SizedBox(height: 4),
           Text(
             '${badgeNames.length} badges',
-            style: TextStyle(
-              fontSize: 13,
-              color: colors.textMuted,
-            ),
+            style: TextStyle(fontSize: 13, color: colors.textMuted),
           ),
           const SizedBox(height: 12),
           SizedBox(

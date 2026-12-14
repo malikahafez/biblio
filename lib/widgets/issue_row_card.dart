@@ -47,7 +47,7 @@ class IssueRowCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Issue $issueNumber — $title',
+                      'Issue $issueNumber',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(

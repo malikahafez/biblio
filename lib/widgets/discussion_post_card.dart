@@ -1,6 +1,71 @@
+import 'package:biblio/widgets/biblio_network_image.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
+
+class _UserAvatarCache {
+  static final Map<String, Future<String?>> _inFlight = {};
+
+  static Future<String?> getAvatarUrl(String uid) {
+    if (uid.trim().isEmpty) return Future.value(null);
+    return _inFlight.putIfAbsent(uid, () async {
+      try {
+        final snap = await FirebaseFirestore.instance
+            .collection('users')
+            .doc(uid)
+            .get();
+        final data = snap.data();
+        if (data == null) return null;
+        return (data['profileImageUrl'] as String?) ??
+            (data['avatarUrl'] as String?) ??
+            (data['photoUrl'] as String?);
+      } catch (_) {
+        return null;
+      }
+    });
+  }
+}
+
+class LiveReplyAvatar extends StatelessWidget {
+  final String? authorId;
+  final String fallbackName;
+  final String? initialAvatarUrl;
+  final double radius;
+
+  const LiveReplyAvatar({
+    super.key,
+    required this.authorId,
+    required this.fallbackName,
+    this.initialAvatarUrl,
+    this.radius = 18,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final uid = authorId?.trim() ?? '';
+    if (uid.isEmpty) {
+      return BiblioAvatarImage(
+        imageUrl: initialAvatarUrl,
+        radius: radius,
+        fallbackText: fallbackName,
+      );
+    }
+
+    return FutureBuilder<String?>(
+      future: _UserAvatarCache.getAvatarUrl(uid),
+      initialData: initialAvatarUrl,
+      builder: (context, snapshot) {
+        final resolvedUrl = snapshot.data ?? initialAvatarUrl;
+        return BiblioAvatarImage(
+          imageUrl: resolvedUrl,
+          radius: radius,
+          fallbackText: fallbackName,
+        );
+      },
+    );
+  }
+}
 
 class DiscussionPostCard extends StatefulWidget {
   final String postId;
@@ -42,7 +107,9 @@ class _DiscussionPostCardState extends State<DiscussionPostCard> {
   late bool _spoilerRevealed =
       !widget.containsSpoiler || !widget.hideSpoilerByDefault;
   bool _showReplies = false;
-  final Set _revealedReplyIds = {};
+  final Set<String> _revealedReplyIds = {};
+  final Set<String> _selectedPostReactions = {};
+  final Set<String> _selectedCommentReactions = {};
 
   @override
   void didUpdateWidget(covariant DiscussionPostCard oldWidget) {
@@ -52,6 +119,30 @@ class _DiscussionPostCardState extends State<DiscussionPostCard> {
     }
   }
 
+  void _togglePostReaction(String reactionKey) {
+    setState(() {
+      if (_selectedPostReactions.contains(reactionKey)) {
+        _selectedPostReactions.remove(reactionKey);
+      } else {
+        _selectedPostReactions.add(reactionKey);
+      }
+    });
+    widget.onReactPost(reactionKey);
+  }
+
+  void _toggleCommentReaction(String commentId, String reactionKey) {
+    if (commentId.isEmpty) return;
+    final token = '$commentId::$reactionKey';
+    setState(() {
+      if (_selectedCommentReactions.contains(token)) {
+        _selectedCommentReactions.remove(token);
+      } else {
+        _selectedCommentReactions.add(token);
+      }
+    });
+    widget.onReactComment(commentId, reactionKey);
+  }
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -59,7 +150,11 @@ class _DiscussionPostCardState extends State<DiscussionPostCard> {
     final effectiveCommentCount = widget.replies.isNotEmpty
         ? widget.replies.length
         : widget.commentCount;
-
+    const replyReactionOptions = [
+      {'key': 'like', 'emoji': '👍'},
+      {'key': 'heart', 'emoji': '❤️'},
+      {'key': 'wow', 'emoji': '😮'},
+    ];
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
       padding: const EdgeInsets.all(16),
@@ -72,19 +167,10 @@ class _DiscussionPostCardState extends State<DiscussionPostCard> {
         children: [
           Row(
             children: [
-              CircleAvatar(
+              BiblioAvatarImage(
+                imageUrl: widget.authorAvatarUrl,
                 radius: 18,
-                backgroundColor: colorScheme.surfaceContainerHighest,
-                backgroundImage:
-                    (widget.authorAvatarUrl != null &&
-                        widget.authorAvatarUrl!.isNotEmpty)
-                    ? NetworkImage(widget.authorAvatarUrl!)
-                    : null,
-                child:
-                    (widget.authorAvatarUrl == null ||
-                        widget.authorAvatarUrl!.isEmpty)
-                    ? Icon(Icons.person, size: 18, color: colorScheme.primary)
-                    : null,
+                fallbackText: widget.authorName,
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -143,27 +229,35 @@ class _DiscussionPostCardState extends State<DiscussionPostCard> {
           Row(
             children: [
               _buildReactionChip(
+                context: context,
                 emoji: '👍',
                 count: (widget.postReactions['like'] as num?)?.toInt() ?? 0,
-                onTap: () => widget.onReactPost('like'),
+                isSelected: _selectedPostReactions.contains('like'),
+                onTap: () => _togglePostReaction('like'),
                 colorScheme: colorScheme,
-                colors: colors,
+                // colors: colors,
               ),
               const SizedBox(width: 6),
               _buildReactionChip(
+                context: context,
+
                 emoji: '❤️',
                 count: (widget.postReactions['heart'] as num?)?.toInt() ?? 0,
-                onTap: () => widget.onReactPost('heart'),
+                isSelected: _selectedPostReactions.contains('heart'),
+                onTap: () => _togglePostReaction('heart'),
                 colorScheme: colorScheme,
-                colors: colors,
+                // colors: colors,
               ),
               const SizedBox(width: 6),
               _buildReactionChip(
+                context: context,
+
                 emoji: '😮',
                 count: (widget.postReactions['wow'] as num?)?.toInt() ?? 0,
-                onTap: () => widget.onReactPost('wow'),
+                isSelected: _selectedPostReactions.contains('wow'),
+                onTap: () => _togglePostReaction('wow'),
                 colorScheme: colorScheme,
-                colors: colors,
+                // colors: colors,
               ),
               const Spacer(),
               InkWell(
@@ -235,6 +329,13 @@ class _DiscussionPostCardState extends State<DiscussionPostCard> {
                 final reply = rawReply as Map;
                 final commentId = (reply['id'] as String?) ?? '';
                 final author = (reply['authorName'] as String?) ?? 'Member';
+                final authorId =
+                    (reply['authorId'] as String?) ??
+                    (reply['userId'] as String?);
+                final initialReplyAvatarUrl =
+                    (reply['avatarUrl'] as String?) ??
+                    (reply['authorAvatarUrl'] as String?) ??
+                    (reply['photoUrl'] as String?);
                 final replyTo = reply['replyToAuthor'] as String?;
                 final text = (reply['bodyText'] as String?) ?? '';
                 final dateStr = (reply['formattedDate'] as String?) ?? '';
@@ -246,6 +347,9 @@ class _DiscussionPostCardState extends State<DiscussionPostCard> {
                     !_revealedReplyIds.contains(commentId);
                 final rawReacts = (reply['reactions'] as Map?) ?? const {};
                 final likeCount = (rawReacts['like'] as num?)?.toInt() ?? 0;
+                final isReplyLikeSelected = _selectedCommentReactions.contains(
+                  '$commentId::like',
+                );
 
                 return Container(
                   width: double.infinity,
@@ -261,6 +365,13 @@ class _DiscussionPostCardState extends State<DiscussionPostCard> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
+                          LiveReplyAvatar(
+                            authorId: authorId,
+                            fallbackName: author,
+                            initialAvatarUrl: initialReplyAvatarUrl,
+                            radius: 18,
+                          ),
+                          const SizedBox(width: 10),
                           Expanded(
                             child: Text(
                               replyTo != null ? '$author -> @$replyTo' : author,
@@ -315,27 +426,50 @@ class _DiscussionPostCardState extends State<DiscussionPostCard> {
                         ),
                       const SizedBox(height: 6),
                       Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
-                          _buildReactionChip(
-                            emoji: '👍',
-                            count: likeCount,
-                            onTap: () {
-                              if (commentId.isNotEmpty) {
-                                widget.onReactComment(commentId, 'like');
-                              }
-                            },
-                            colorScheme: colorScheme,
-                            colors: colors,
+                          Expanded(
+                            child: Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: replyReactionOptions.map((opt) {
+                                final key = opt['key'] as String;
+                                final emoji = opt['emoji'] as String;
+                                final count =
+                                    (rawReacts[key] as num?)?.toInt() ?? 0;
+                                final isSelected = _selectedCommentReactions
+                                    .contains('$commentId::$key');
+
+                                return _buildReactionChip(
+                                  context: context,
+
+                                  emoji: emoji,
+                                  count: count,
+                                  isSelected: isSelected,
+                                  onTap: () =>
+                                      _toggleCommentReaction(commentId, key),
+                                  colorScheme: colorScheme,
+                                  // colors: colors,
+                                );
+                              }).toList(),
+                            ),
                           ),
-                          const Spacer(),
+                          const SizedBox(width: 8),
                           InkWell(
                             onTap: () => widget.onReply(author),
-                            child: Text(
-                              'Reply',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: colorScheme.primary,
+                            borderRadius: BorderRadius.circular(6),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 4,
+                              ),
+                              child: Text(
+                                'Reply',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: colorScheme.primary,
+                                ),
                               ),
                             ),
                           ),
@@ -352,24 +486,60 @@ class _DiscussionPostCardState extends State<DiscussionPostCard> {
   }
 
   Widget _buildReactionChip({
+    required BuildContext context,
     required String emoji,
     required int count,
+    required bool isSelected,
     required VoidCallback onTap,
     required ColorScheme colorScheme,
-    required colors,
+    // required AppColorsExtension colors,
   }) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-        decoration: BoxDecoration(
-          color: colorScheme.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Text(
-          '$emoji $count',
-          style: TextStyle(fontSize: 11, color: colors.textMuted),
+    final isCompact = MediaQuery.sizeOf(context).width < 380;
+    final bgColor = isSelected
+        ? colorScheme.primary.withValues(alpha: 0.18)
+        : colorScheme.surfaceContainerHighest;
+    final borderColor = isSelected
+        ? colorScheme.primary
+        : colorScheme.outlineVariant.withValues(alpha: 0.4);
+    final textColor = isSelected
+        ? colorScheme.primary
+        : context.appColors.textMuted;
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 160),
+      curve: Curves.easeOut,
+      constraints: const BoxConstraints(minHeight: 28),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: borderColor, width: 1),
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(14),
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: isCompact ? 8 : 10,
+              vertical: isCompact ? 4 : 5,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(emoji, style: TextStyle(fontSize: isCompact ? 12 : 13)),
+                const SizedBox(width: 4),
+                Text(
+                  '$count',
+                  style: TextStyle(
+                    fontSize: isCompact ? 11 : 12,
+                    fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+                    color: textColor,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );

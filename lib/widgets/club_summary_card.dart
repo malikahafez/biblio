@@ -1,3 +1,4 @@
+import 'package:biblio/widgets/biblio_network_image.dart';
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 
@@ -42,7 +43,11 @@ class ClubSummaryCard extends StatelessWidget {
                 height: 82,
                 color: colorScheme.surfaceContainerHighest,
                 child: (coverUrl != null && coverUrl!.isNotEmpty)
-                    ? Image.network(coverUrl!, fit: BoxFit.cover)
+                    ? BiblioNetworkImage(
+                              imageUrl: coverUrl,
+                              fallbackIcon: Icons.auto_stories_rounded,
+                              fallbackLabel: bookTitle,
+                            )
                     : Icon(
                         Icons.image_outlined,
                         size: 32,

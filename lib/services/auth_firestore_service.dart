@@ -490,20 +490,79 @@ class AuthFirestoreService {
     String? reactorUid,
     String? reactorName,
   }) async {
+    final normalizedKey = reactionKey.trim();
+    if (bookId.trim().isEmpty ||
+        reviewId.trim().isEmpty ||
+        normalizedKey.isEmpty) {
+      return;
+    }
+
+    final effectiveReactorUid = (reactorUid ?? currentFirebaseUser?.uid ?? '')
+        .trim();
     final reviewRef = _booksCol.doc(bookId).collection('reviews').doc(reviewId);
-    await reviewRef.set({
-      'reactions': {reactionKey: FieldValue.increment(1)},
-    }, SetOptions(merge: true));
 
-    final effectiveReactorUid = reactorUid ?? currentFirebaseUser?.uid ?? '';
-    if (effectiveReactorUid.isEmpty) return;
+    String contentOwnerUid = '';
+    bool addedNewReaction = false;
 
-    final reviewSnap = await reviewRef.get();
-    final contentOwnerUid =
-        (reviewSnap.data() as Map<String, dynamic>?)?['reviewerId']
-            as String? ??
-        '';
-    if (contentOwnerUid.isEmpty || contentOwnerUid == effectiveReactorUid) {
+    if (effectiveReactorUid.isEmpty) {
+      await reviewRef.set({
+        'reactions': {normalizedKey: FieldValue.increment(1)},
+      }, SetOptions(merge: true));
+      return;
+    }
+
+    await _db.runTransaction((tx) async {
+      final snap = await tx.get(reviewRef);
+      final data =
+          snap.data() as Map<String, dynamic>? ?? const <String, dynamic>{};
+
+      contentOwnerUid =
+          (data['reviewerId'] as String?) ?? (data['userId'] as String?) ?? '';
+
+      final rawReactions =
+          (data['reactions'] as Map?) ?? const <dynamic, dynamic>{};
+      final counts = <String, int>{
+        for (final entry in rawReactions.entries)
+          entry.key.toString(): (entry.value as num?)?.toInt() ?? 0,
+      };
+
+      final rawUserReactions =
+          (data['userReactions'] as Map?) ?? const <dynamic, dynamic>{};
+      final userReactions = <String, String>{
+        for (final entry in rawUserReactions.entries)
+          if (entry.value != null && entry.value.toString().isNotEmpty)
+            entry.key.toString(): entry.value.toString(),
+      };
+
+      final previousKey = userReactions[effectiveReactorUid];
+
+      if (previousKey == normalizedKey) {
+        // Toggle off existing reaction
+        final currentCount = counts[normalizedKey] ?? 0;
+        counts[normalizedKey] = currentCount > 0 ? currentCount - 1 : 0;
+        userReactions.remove(effectiveReactorUid);
+        addedNewReaction = false;
+      } else {
+        // Decrement previous reaction if switching from another one
+        if (previousKey != null && previousKey.isNotEmpty) {
+          final prevCount = counts[previousKey] ?? 0;
+          counts[previousKey] = prevCount > 0 ? prevCount - 1 : 0;
+        }
+        // Increment newly selected reaction
+        counts[normalizedKey] = (counts[normalizedKey] ?? 0) + 1;
+        userReactions[effectiveReactorUid] = normalizedKey;
+        addedNewReaction = true;
+      }
+
+      tx.set(reviewRef, {
+        'reactions': counts,
+        'userReactions': userReactions,
+      }, SetOptions(merge: true));
+    });
+
+    if (!addedNewReaction ||
+        contentOwnerUid.isEmpty ||
+        contentOwnerUid == effectiveReactorUid) {
       return;
     }
 
@@ -516,7 +575,7 @@ class AuthFirestoreService {
       actorUid: effectiveReactorUid,
       type: 'reaction',
       title: 'New Reaction',
-      body: '$resolvedName reacted ($reactionKey) to your review.',
+      body: '$resolvedName reacted ($normalizedKey) to your review.',
       route: '/book/$bookId',
       bookId: bookId,
     );
@@ -1233,7 +1292,7 @@ class AuthFirestoreService {
   }
 
   // create book review
-  Future createBookReview({
+  Future<void> createBookReview({
     required String bookId,
     required String reviewerId,
     required String reviewerName,
@@ -1241,24 +1300,44 @@ class AuthFirestoreService {
     required int rating,
     bool containsSpoiler = false,
   }) async {
-    final safeRating = rating.clamp(1, 5);
-    final bookRef = _booksCol.doc(bookId);
-    final reviewRef = bookRef.collection('reviews').doc();
+    final cleanBookId = bookId.trim();
+    final cleanReviewerId = reviewerId.trim();
+    final cleanText = reviewText.trim();
+    if (cleanBookId.isEmpty || cleanReviewerId.isEmpty || cleanText.isEmpty) {
+      return;
+    }
 
-    final batch = _db.batch();
-    batch.set(reviewRef, {
-      'reviewerId': reviewerId,
-      'reviewerName': reviewerName,
-      'reviewText': reviewText.trim(),
-      'rating': safeRating,
-      'containsSpoiler': containsSpoiler,
-      'reactions': {'like': 0, 'heart': 0, 'wow': 0, 'smile': 0},
-      'createdAt': Timestamp.fromDate(DateTime.now()),
+    final clampedRating = rating.clamp(1, 5);
+    final reviewRef = _booksCol
+        .doc(cleanBookId)
+        .collection('reviews')
+        .doc(cleanReviewerId);
+
+    await _db.runTransaction((tx) async {
+      final existingSnap = await tx.get(reviewRef);
+      final isUpdate = existingSnap.exists;
+
+      final payload = <String, dynamic>{
+        'id': cleanReviewerId,
+        'bookId': cleanBookId,
+        'reviewerId': cleanReviewerId,
+        'reviewerName': reviewerName.trim().isNotEmpty
+            ? reviewerName.trim()
+            : 'Reader',
+        'reviewText': cleanText,
+        'rating': clampedRating,
+        'containsSpoiler': containsSpoiler,
+        'updatedAt': FieldValue.serverTimestamp(),
+      };
+
+      if (!isUpdate) {
+        payload['createdAt'] = FieldValue.serverTimestamp();
+        payload['reactions'] = <String, int>{};
+        payload['userReactions'] = <String, String>{};
+      }
+
+      tx.set(reviewRef, payload, SetOptions(merge: true));
     });
-    batch.set(bookRef, {
-      'ratingCount': FieldValue.increment(1),
-    }, SetOptions(merge: true));
-    await batch.commit();
   }
 
   Stream streamSharedTbrList({

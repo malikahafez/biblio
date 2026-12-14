@@ -84,7 +84,6 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
     final offset = _scrollController.offset;
     final maxExtent = _scrollController.position.maxScrollExtent;
     final direction = _scrollController.position.userScrollDirection;
-
     bool nextShowChrome = _showChrome;
     if (offset <= 12 || (maxExtent > 0 && offset >= maxExtent - 24)) {
       nextShowChrome = true;
@@ -93,7 +92,6 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
     } else if (direction == ScrollDirection.forward) {
       nextShowChrome = true;
     }
-
     if (nextShowChrome != _showChrome) {
       setState(() => _showChrome = nextShowChrome);
     }
@@ -195,11 +193,9 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
       );
       return;
     }
-
     final controller = TextEditingController();
     bool containsSpoiler = false;
     bool isSaving = false;
-
     await showDialog<void>(
       context: context,
       barrierDismissible: false,
@@ -229,8 +225,7 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
                       value: containsSpoiler,
                       onChanged: isSaving
                           ? null
-                          : (val) =>
-                              setDialogState(() => containsSpoiler = val),
+                          : (val) => setDialogState(() => containsSpoiler = val),
                     ),
                   ),
                 ],
@@ -299,7 +294,6 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
         ),
       ),
     );
-
     Future.delayed(const Duration(milliseconds: 300), controller.dispose);
   }
 
@@ -319,11 +313,9 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
       );
       return;
     }
-
     final controller = TextEditingController();
     bool manualSpoiler = false;
     bool isSending = false;
-
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -370,8 +362,7 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
                         value: manualSpoiler,
                         onChanged: isSending
                             ? null
-                            : (val) =>
-                                setSheetState(() => manualSpoiler = val),
+                            : (val) => setSheetState(() => manualSpoiler = val),
                       ),
                     ),
                     const SizedBox(height: 10),
@@ -443,7 +434,6 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
         );
       },
     );
-
     Future.delayed(const Duration(milliseconds: 300), controller.dispose);
   }
 
@@ -451,7 +441,6 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final colors = context.appColors;
-
     return StreamBuilder(
       stream: _userProfileStream,
       builder: (context, userSnap) {
@@ -463,7 +452,6 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
         final currentAvatarUrl = (user?.profileImageUrl.isNotEmpty ?? false)
             ? user!.profileImageUrl
             : null;
-
         return StreamBuilder(
           stream: _clubDetailStream,
           builder: (context, clubSnap) {
@@ -471,7 +459,6 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
             final effectiveIsHost =
                 dbClub != null ? (dbClub.hostId == _uid) : widget.isHost;
             final isClubEnded = dbClub?.isEnded ?? false;
-
             return StreamBuilder(
               stream: _usersStream,
               builder: (context, usersSnap) {
@@ -479,7 +466,6 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
                 final Map<String, AppUser> userById = {
                   for (final u in allUsers) (u as AppUser).uid: u,
                 };
-
                 return StreamBuilder(
                   stream: _clubPostsStream,
                   builder: (context, postsSnap) {
@@ -488,7 +474,6 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
                         dbPosts.isEmpty && widget.posts.isNotEmpty;
                     final int postCount =
                         usingFallback ? widget.posts.length : dbPosts.length;
-
                     return PopScope(
                       canPop: false,
                       onPopInvokedWithResult: (didPop, _) {
@@ -501,12 +486,10 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
                             builder: (context, constraints) {
                               final width = constraints.maxWidth;
                               final height = constraints.maxHeight;
-
                               final isCompactPhone = width < 380;
                               final isTablet = width >= 600 && width < 900;
                               final isDesktop = width >= 900;
                               final isShortViewport = height < 620;
-
                               final horizontalPadding = isDesktop
                                   ? 48.0
                                   : isTablet
@@ -519,7 +502,6 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
                                   : isCompactPhone
                                       ? 22.0
                                       : 26.0;
-
                               return Column(
                                 children: [
                                   AnimatedSize(
@@ -544,8 +526,7 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
                                                       effectiveIsHost:
                                                           effectiveIsHost,
                                                       isClubEnded: isClubEnded,
-                                                      authorName:
-                                                          currentUsername,
+                                                      authorName: currentUsername,
                                                       authorAvatarUrl:
                                                           currentAvatarUrl,
                                                     ),
@@ -554,7 +535,8 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
                                           )
                                         : const SizedBox.shrink(),
                                   ),
-                                  SizedBox(height: isShortViewport ? 8 : 14),
+                                  SizedBox(
+                                      height: isShortViewport ? 8 : 14),
                                   Padding(
                                     padding: EdgeInsets.symmetric(
                                       horizontal: horizontalPadding,
@@ -569,7 +551,8 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
                                       ),
                                     ),
                                   ),
-                                  SizedBox(height: isShortViewport ? 10 : 16),
+                                  SizedBox(
+                                      height: isShortViewport ? 10 : 16),
                                   if (isClubEnded)
                                     Center(
                                       child: ConstrainedBox(
@@ -590,9 +573,8 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
                                           ),
                                           decoration: BoxDecoration(
                                             color: colors.surfaceCard,
-                                            borderRadius: BorderRadius.circular(
-                                              10,
-                                            ),
+                                            borderRadius:
+                                                BorderRadius.circular(10),
                                           ),
                                           child: Text(
                                             'This book club has ended. Discussions are read-only.',
@@ -642,8 +624,7 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
                                                       child: Text(
                                                         'No discussion posts yet.',
                                                         style: TextStyle(
-                                                          color:
-                                                              colors.textMuted,
+                                                          color: colors.textMuted,
                                                         ),
                                                       ),
                                                     ),
@@ -686,19 +667,18 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
 
                                         final post = dbPosts[index]
                                             as DiscussionPostModel;
-                                        final authorUser =
-                                            userById[post.authorId];
+                                        final authorUser = userById[post.authorId];
                                         final liveAvatarUrl = (authorUser
                                                     ?.profileImageUrl
                                                     .isNotEmpty ??
                                                 false)
                                             ? authorUser!.profileImageUrl
                                             : post.authorAvatarUrl;
-                                        final liveAuthorName =
-                                            (authorUser?.username.isNotEmpty ??
-                                                    false)
-                                                ? authorUser!.username
-                                                : post.authorName;
+                                        final liveAuthorName = (authorUser
+                                                    ?.username.isNotEmpty ??
+                                                false)
+                                            ? authorUser!.username
+                                            : post.authorName;
 
                                         return wrapFeedItem(
                                           StreamBuilder(
@@ -710,8 +690,7 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
                                               final formattedReplies =
                                                   rawComments.map((item) {
                                                 final c = item as Map;
-                                                final createdAt =
-                                                    c['createdAt'];
+                                                final createdAt = c['createdAt'];
                                                 final formattedDate =
                                                     createdAt is Timestamp
                                                         ? _formatDateTime(
@@ -719,8 +698,8 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
                                                           )
                                                         : '';
                                                 final commentAuthorId =
-                                                    (c['authorId']
-                                                            as String?) ??
+                                                    (c['authorId'] as String?) ??
+                                                        (c['userId'] as String?) ??
                                                         '';
                                                 final commentAuthor =
                                                     userById[commentAuthorId];
@@ -728,14 +707,12 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
                                                     (commentAuthor?.username
                                                                 .isNotEmpty ??
                                                             false)
-                                                        ? commentAuthor!
-                                                            .username
+                                                        ? commentAuthor!.username
                                                         : ((c['authorName']
                                                                 as String?) ??
                                                             'Member');
                                                 final userReactions =
-                                                    (c['userReactions']
-                                                            as Map?) ??
+                                                    (c['userReactions'] as Map?) ??
                                                         const {};
                                                 final selectedReaction =
                                                     _uid.isNotEmpty
@@ -744,17 +721,15 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
                                                             '')
                                                         : '';
                                                 return <String, dynamic>{
-                                                  'id':
-                                                      (c['id'] as String?) ??
-                                                          '',
-                                                  'authorName':
-                                                      liveReplyAuthor,
+                                                  'id': (c['id'] as String?) ??
+                                                      '',
+                                                  'authorId': commentAuthorId,
+                                                  'authorName': liveReplyAuthor,
                                                   'replyToAuthor':
                                                       c['replyToAuthor']
                                                           as String?,
                                                   'bodyText':
-                                                      (c['bodyText']
-                                                              as String?) ??
+                                                      (c['bodyText'] as String?) ??
                                                           '',
                                                   'containsSpoiler':
                                                       (c['containsSpoiler']
@@ -762,12 +737,11 @@ class _DiscussionFeedScreenState extends State<DiscussionFeedScreen> {
                                                           false,
                                                   'formattedDate':
                                                       formattedDate,
-                                                  'reactions': (c['reactions']
-                                                          as Map?) ??
-                                                      const {},
+                                                  'reactions':
+                                                      (c['reactions'] as Map?) ??
+                                                          const {},
                                                   'selectedReaction':
-                                                      selectedReaction
-                                                              .isNotEmpty
+                                                      selectedReaction.isNotEmpty
                                                           ? selectedReaction
                                                           : null,
                                                 };

@@ -7,6 +7,7 @@ import '../../services/auth_firestore_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/current_serial_card.dart';
 import '../../widgets/notification_item_card.dart';
+
 import 'package:go_router/go_router.dart';
 
 class HomePageScreen extends StatefulWidget {
@@ -117,6 +118,15 @@ class _HomePageScreenState extends State<HomePageScreen> {
                 final String? currentCoverUrl = primaryBook?.coverUrl;
                 final double? currentProgress = primaryEntry?.progress;
 
+                int resolvedCurrentIssue = primaryEntry?.currentIssue ?? 1;
+                if (resolvedCurrentIssue < 1) {
+                  final totalIssues = primaryBook?.totalIssues ?? 0;
+                  final pct = (currentProgress ?? 0.0).clamp(0.0, 1.0);
+                  resolvedCurrentIssue = totalIssues > 0
+                      ? ((pct * totalIssues).ceil()).clamp(1, totalIssues)
+                      : 1;
+                }
+
                 final jumpBackInSerials = progressList
                     .where(
                       (p) =>
@@ -211,12 +221,10 @@ class _HomePageScreenState extends State<HomePageScreen> {
                           builder: (context, constraints) {
                             final width = constraints.maxWidth;
                             final height = constraints.maxHeight;
-
                             final isCompactPhone = width < 380;
                             final isTablet = width >= 600 && width < 840;
                             final isWide = width >= 840;
                             final isShortViewport = height < 520;
-
                             final horizontalPadding = isWide
                                 ? 40.0
                                 : isTablet
@@ -233,10 +241,13 @@ class _HomePageScreenState extends State<HomePageScreen> {
                                 ? 68.0
                                 : 78.0;
                             final jumpBackStripHeight = (avatarRadius * 2) + 37;
+
                             void handleOpenReader() {
                               final bookId = currentBookId?.trim() ?? '';
                               if (bookId.isNotEmpty) {
-                                context.push('/reader/$bookId');
+                                context.push(
+                                  '/reader/$bookId?issue=$resolvedCurrentIssue',
+                                );
                               } else {
                                 widget.onOpenExplore();
                               }

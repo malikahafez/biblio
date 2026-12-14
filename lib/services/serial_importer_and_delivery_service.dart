@@ -480,17 +480,21 @@ class SerialImporterAndDeliveryService with WidgetsBindingObserver {
       userId: uid,
       status: 'subscribed',
       currentIssue: 1,
+      unlockedIssuesCount: 1,
+      totalIssues: book.totalIssues,
       progress: 0.0,
       isPaused: false,
+      intervalHours: intervalHours,
+      preferredDeliveryHour: deliveryHour,
       updatedAt: now,
+      completedIssues: const [],
+      issueScrollOffsets: const {},
+      lastScrollOffset: 0.0,
+      lastReadIssue: 1,
     );
 
     await _usersCol.doc(uid).collection('serial_progress').doc(bookId).set({
       ...progress.toMap(),
-      'unlockedIssuesCount': 1,
-      'totalIssues': book.totalIssues,
-      'intervalHours': intervalHours,
-      'preferredDeliveryHour': deliveryHour,
       'lastDeliveredAt': Timestamp.fromDate(now),
       'nextDeliveryAt': Timestamp.fromDate(nextDelivery),
     }, SetOptions(merge: true));
@@ -999,7 +1003,7 @@ class SerialImporterAndDeliveryService with WidgetsBindingObserver {
 
     // 4. Upload source .epub file to Google Drive
     cancelToken.throwIfCancelled();
-    onStageChanged('Uploading EPUB to Google Drive...');
+    onStageChanged('Uploading EPUB...');
     final slug = resolvedTitle
         .toLowerCase()
         .replaceAll(RegExp(r'[^a-z0-9]+'), '_')

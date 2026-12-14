@@ -32,7 +32,7 @@ class AccountScreen extends StatefulWidget {
   final List monthlyStats;
   final VoidCallback? onPickAvatar;
   final VoidCallback? onProfileUpdated;
-  final VoidCallback? onLogout;
+  final Future<void> Function()? onLogout;
 
   const AccountScreen({
     super.key,
@@ -509,12 +509,45 @@ class _AccountScreenState extends State<AccountScreen> {
   }
 
   Future<void> _handleLogout() async {
-    Navigator.of(context).pop();
     if (widget.onLogout != null) {
-      widget.onLogout!.call();
+      await widget.onLogout!.call();
       return;
     }
-    await FirebaseAuth.instance.signOut();
+    final currentUid = FirebaseAuth.instance.currentUser?.uid ?? '';
+    PushNotificationService? pushService;
+    AuthFirestoreService? authService;
+
+    try {
+      pushService = context.read<PushNotificationService>();
+    } catch (_) {}
+
+    try {
+      authService = context.read<AuthFirestoreService>();
+    } catch (_) {}
+
+    if (currentUid.isNotEmpty && pushService != null) {
+      try {
+        await pushService
+            .removeCurrentDeviceRegistration(currentUid)
+            .timeout(const Duration(seconds: 3));
+      } catch (_) {
+        // Safe no-op if offline or already signed out
+      }
+    }
+
+    if (mounted && Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    }
+
+    if (widget.onLogout != null) {
+      widget.onLogout!.call();
+    }
+
+    if (authService != null) {
+      await authService.signOut();
+    } else {
+      await FirebaseAuth.instance.signOut();
+    }
   }
 
   Future<bool> _reauthenticateWithPasswordDialog(String email) async {
@@ -739,9 +772,9 @@ class _AccountScreenState extends State<AccountScreen> {
         final resolvedAvatarUrl = (dbUser?.profileImageUrl.isNotEmpty ?? false)
             ? dbUser!.profileImageUrl
             : widget.avatarUrl;
-        final resolvedBadges = dbUser != null
-            ? dbUser.badgeNames
-            : widget.badgeNames.map((b) => b.toString()).toList();
+        // final resolvedBadges = dbUser != null
+        //     ? dbUser.badgeNames
+        //     : widget.badgeNames.map((b) => b.toString()).toList();
         final resolvedHideSpoilers =
             dbUser?.hideSpoilersByDefault ?? widget.hideSpoilersByDefault;
 
@@ -796,13 +829,13 @@ class _AccountScreenState extends State<AccountScreen> {
                               Expanded(
                                 child: ListView.separated(
                                   padding: EdgeInsets.zero,
-                                  itemCount: extraMenuItems.length + 2,
+                                  itemCount: 2,
                                   separatorBuilder: (_, _) => Divider(
                                     height: 1,
                                     color: colorScheme.outlineVariant,
                                   ),
                                   itemBuilder: (context, index) {
-                                    if (index == extraMenuItems.length) {
+                                    if (index == 0) {
                                       return ListTile(
                                         contentPadding:
                                             const EdgeInsets.symmetric(
@@ -826,7 +859,7 @@ class _AccountScreenState extends State<AccountScreen> {
                                         },
                                       );
                                     }
-                                    if (index == extraMenuItems.length + 1) {
+                                    if (index == 1) {
                                       return ListTile(
                                         contentPadding:
                                             const EdgeInsets.symmetric(
@@ -845,30 +878,30 @@ class _AccountScreenState extends State<AccountScreen> {
                                       );
                                     }
 
-                                    final label = extraMenuItems[index];
-                                    return ListTile(
-                                      contentPadding:
-                                          const EdgeInsets.symmetric(
-                                            horizontal: 20,
-                                            vertical: 4,
-                                          ),
-                                      title: Text(
-                                        label,
-                                        style: TextStyle(
-                                          fontSize: 15,
-                                          color: colorScheme.onSurface,
-                                        ),
-                                      ),
-                                      onTap: () {
-                                        Navigator.of(context).pop();
-                                        ScaffoldMessenger.of(context)
-                                            .showSnackBar(
-                                              SnackBar(
-                                                content: Text('Opened $label'),
-                                              ),
-                                            );
-                                      },
-                                    );
+                                    // final label = extraMenuItems[index];
+                                    // return ListTile(
+                                    //   contentPadding:
+                                    //       const EdgeInsets.symmetric(
+                                    //         horizontal: 20,
+                                    //         vertical: 4,
+                                    //       ),
+                                    //   title: Text(
+                                    //     label,
+                                    //     style: TextStyle(
+                                    //       fontSize: 15,
+                                    //       color: colorScheme.onSurface,
+                                    //     ),
+                                    //   ),
+                                    //   onTap: () {
+                                    //     Navigator.of(context).pop();
+                                    //     ScaffoldMessenger.of(context)
+                                    //         .showSnackBar(
+                                    //           SnackBar(
+                                    //             content: Text('Opened $label'),
+                                    //           ),
+                                    //         );
+                                    //   },
+                                    // );
                                   },
                                 ),
                               ),
@@ -935,7 +968,7 @@ class _AccountScreenState extends State<AccountScreen> {
                                   joinedDate: resolvedJoinedDate,
                                   avatarUrl: resolvedAvatarUrl,
                                   clubsJoinedCount: resolvedClubsCount,
-                                  badgeNames: resolvedBadges,
+                                  // badgeNames: resolvedBadges,
                                   onEditTap: () => _openEditProfileModal(
                                     currentUsername: resolvedUsername,
                                     currentEmail: resolvedEmail,

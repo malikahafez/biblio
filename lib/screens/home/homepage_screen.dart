@@ -83,7 +83,7 @@ class _HomePageScreenState extends State<HomePageScreen> {
       stream: authService.streamUserProfile(uid),
       builder: (context, userSnap) {
         final user = userSnap.data as AppUser?;
-        final badges = user?.badgeNames ?? const [];
+        // final badges = user?.badgeNames ?? const [];
 
         return StreamBuilder(
           stream: authService.streamBooks(),
@@ -303,51 +303,51 @@ class _HomePageScreenState extends State<HomePageScreen> {
                               mainAxisSize: MainAxisSize.min,
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                  'badges',
-                                  style: TextStyle(
-                                    fontSize: 15,
-                                    color: colors.textMuted,
-                                  ),
-                                ),
-                                const SizedBox(height: 10),
-                                SizedBox(
-                                  height: badgeStripHeight,
-                                  child: badges.isEmpty
-                                      ? Align(
-                                          alignment: Alignment.centerLeft,
-                                          child: Text(
-                                            'No badges earned yet',
-                                            style: TextStyle(
-                                              fontSize: 13,
-                                              color: colors.textMuted,
-                                            ),
-                                          ),
-                                        )
-                                      : ListView.separated(
-                                          scrollDirection: Axis.horizontal,
-                                          itemCount: badges.length,
-                                          separatorBuilder: (_, _) => SizedBox(
-                                            width: isCompactPhone ? 10 : 14,
-                                          ),
-                                          itemBuilder: (context, index) {
-                                            final badgeLabel = badges[index]
-                                                .toString();
-                                            return Tooltip(
-                                              message: badgeLabel,
-                                              child: CircleAvatar(
-                                                radius: avatarRadius,
-                                                backgroundColor: colorScheme
-                                                    .surfaceContainerHighest,
-                                                child: Icon(
-                                                  Icons.emoji_events_outlined,
-                                                  color: colors.textMuted,
-                                                ),
-                                              ),
-                                            );
-                                          },
-                                        ),
-                                ),
+                                // Text(
+                                //   'badges',
+                                //   style: TextStyle(
+                                //     fontSize: 15,
+                                //     color: colors.textMuted,
+                                //   ),
+                                // ),
+                                // const SizedBox(height: 10),
+                                // SizedBox(
+                                //   height: badgeStripHeight,
+                                //   child: badges.isEmpty
+                                //       ? Align(
+                                //           alignment: Alignment.centerLeft,
+                                //           child: Text(
+                                //             'No badges earned yet',
+                                //             style: TextStyle(
+                                //               fontSize: 13,
+                                //               color: colors.textMuted,
+                                //             ),
+                                //           ),
+                                //         )
+                                //       : ListView.separated(
+                                //           scrollDirection: Axis.horizontal,
+                                //           itemCount: badges.length,
+                                //           separatorBuilder: (_, _) => SizedBox(
+                                //             width: isCompactPhone ? 10 : 14,
+                                //           ),
+                                //           itemBuilder: (context, index) {
+                                //             final badgeLabel = badges[index]
+                                //                 .toString();
+                                //             return Tooltip(
+                                //               message: badgeLabel,
+                                //               child: CircleAvatar(
+                                //                 radius: avatarRadius,
+                                //                 backgroundColor: colorScheme
+                                //                     .surfaceContainerHighest,
+                                //                 child: Icon(
+                                //                   Icons.emoji_events_outlined,
+                                //                   color: colors.textMuted,
+                                //                 ),
+                                //               ),
+                                //             );
+                                //           },
+                                //         ),
+                                // ),
                                 SizedBox(
                                   height: isShortViewport || isCompactPhone
                                       ? 14

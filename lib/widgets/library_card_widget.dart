@@ -9,7 +9,7 @@ class LibraryCardWidget extends StatelessWidget {
   final String joinedDate; // e.g., DD/MM/YYYY
   final String? avatarUrl;
   final int clubsJoinedCount;
-  final List<String> badgeNames;
+  // final List<String> badgeNames;
   final VoidCallback onEditTap;
 
   const LibraryCardWidget({
@@ -19,7 +19,7 @@ class LibraryCardWidget extends StatelessWidget {
     required this.joinedDate,
     this.avatarUrl,
     required this.clubsJoinedCount,
-    required this.badgeNames,
+    // required this.badgeNames,
     required this.onEditTap,
   });
 
@@ -106,37 +106,37 @@ class LibraryCardWidget extends StatelessWidget {
             style: TextStyle(fontSize: 13, color: colors.textMuted),
           ),
           const SizedBox(height: 4),
-          Text(
-            '${badgeNames.length} badges',
-            style: TextStyle(fontSize: 13, color: colors.textMuted),
-          ),
-          const SizedBox(height: 12),
-          SizedBox(
-            height: 48,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: badgeNames.isEmpty ? 5 : badgeNames.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 12),
-              itemBuilder: (context, index) {
-                final hasBadge = index < badgeNames.length;
-                final label = hasBadge ? badgeNames[index] : 'Locked Badge';
-                return Tooltip(
-                  message: label,
-                  child: CircleAvatar(
-                    radius: 23,
-                    backgroundColor: hasBadge
-                        ? colorScheme.primary.withValues(alpha: 0.25)
-                        : colorScheme.surfaceContainerHighest,
-                    child: Icon(
-                      Icons.emoji_events_outlined,
-                      size: 20,
-                      color: hasBadge ? colorScheme.primary : colors.textMuted,
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
+          // Text(
+          //   '${badgeNames.length} badges',
+          //   style: TextStyle(fontSize: 13, color: colors.textMuted),
+          // ),
+          // const SizedBox(height: 12),
+          // SizedBox(
+          //   height: 48,
+          //   child: ListView.separated(
+          //     scrollDirection: Axis.horizontal,
+          //     itemCount: badgeNames.isEmpty ? 5 : badgeNames.length,
+          //     separatorBuilder: (_, _) => const SizedBox(width: 12),
+          //     itemBuilder: (context, index) {
+          //       final hasBadge = index < badgeNames.length;
+          //       final label = hasBadge ? badgeNames[index] : 'Locked Badge';
+          //       return Tooltip(
+          //         message: label,
+          //         child: CircleAvatar(
+          //           radius: 23,
+          //           backgroundColor: hasBadge
+          //               ? colorScheme.primary.withValues(alpha: 0.25)
+          //               : colorScheme.surfaceContainerHighest,
+          //           child: Icon(
+          //             Icons.emoji_events_outlined,
+          //             size: 20,
+          //             color: hasBadge ? colorScheme.primary : colors.textMuted,
+          //           ),
+          //         ),
+          //       );
+          //     },
+          //   ),
+          // ),
         ],
       ),
     );

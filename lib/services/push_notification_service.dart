@@ -7,10 +7,14 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
+import '../firebase_options.dart';
+
 /// Top-level background handler invoked when the app is terminated or backgrounded.
 @pragma('vm:entry-point')
 Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
-  await Firebase.initializeApp();
+  await Firebase.initializeApp(
+    options: kIsWeb ? null : DefaultFirebaseOptions.currentPlatform,
+  );
   debugPrint('FCM background message received: ${message.messageId}');
 }
 
@@ -30,8 +34,10 @@ class PushNotificationService {
   StreamSubscription<String>? _registeredSub;
   StreamSubscription<RemoteMessage>? _foregroundSub;
   StreamSubscription<RemoteMessage>? _openedAppSub;
+
   String? _boundUid;
   String? _lastInstallationId;
+  String? _pendingInitialRoute;
   void Function(String route)? _onNavigateRoute;
 
   PushNotificationService({
@@ -43,7 +49,6 @@ class PushNotificationService {
        _localNotifications =
            localNotifications ?? FlutterLocalNotificationsPlugin();
 
-  /// Initializes local notification channels, FID registration listener, and FCM handlers.
   Future<void> initialize({
     void Function(String route)? onNavigateRoute,
   }) async {
@@ -56,7 +61,6 @@ class PushNotificationService {
         requestBadgePermission: false,
         requestSoundPermission: false,
       );
-
       await _localNotifications.initialize(
         settings: const InitializationSettings(
           android: androidInit,
@@ -94,33 +98,28 @@ class PushNotificationService {
       },
     );
 
-    // Show banners on iOS even while app is in foreground
     await _messaging.setForegroundNotificationPresentationOptions(
       alert: true,
       badge: true,
       sound: true,
     );
 
-    // Foreground message listener -> displays local heads-up banner
     await _foregroundSub?.cancel();
     _foregroundSub = FirebaseMessaging.onMessage.listen(
       _handleForegroundMessage,
     );
 
-    // Background -> foreground tap listener
     await _openedAppSub?.cancel();
     _openedAppSub = FirebaseMessaging.onMessageOpenedApp.listen(
       _handleMessageTap,
     );
 
-    // Terminated -> opened from notification tap
     final initialMessage = await _messaging.getInitialMessage();
     if (initialMessage != null) {
       _handleMessageTap(initialMessage);
     }
   }
 
-  /// Requests permission (if enabled) and registers this device's FID on `users/{uid}`.
   Future<void> syncUserRegistration({
     required String uid,
     required bool pushEnabled,
@@ -139,19 +138,16 @@ class PushNotificationService {
       badge: true,
       sound: true,
     );
-
     final granted =
         settings.authorizationStatus == AuthorizationStatus.authorized ||
         settings.authorizationStatus == AuthorizationStatus.provisional;
     if (!granted) return;
 
-    // On Apple platforms, wait briefly if APNs token is still settling
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
       await _messaging.getAPNSToken();
     }
 
     await _messaging.setAutoInitEnabled(true);
-    // Triggers onRegistered with the current or newly minted Firebase Installation ID
     await _messaging.register(vapidKey: webVapidKey);
   }
 
@@ -159,6 +155,23 @@ class PushNotificationService {
     String uid,
     String installationId,
   ) async {
+    // Remove this device's FID from any other user doc that still had it cached
+    try {
+      final staleUsers = await _db
+          .collection('users')
+          .where('fcmInstallationIds', arrayContains: installationId)
+          .get();
+      for (final doc in staleUsers.docs) {
+        if (doc.id != uid) {
+          await doc.reference.set({
+            'fcmInstallationIds': FieldValue.arrayRemove([installationId]),
+          }, SetOptions(merge: true));
+        }
+      }
+    } catch (_) {
+      // Ignore if security rules restrict cross-user queries
+    }
+
     await _db.collection('users').doc(uid).set({
       'fcmInstallationIds': FieldValue.arrayUnion([installationId]),
       'lastFcmInstallationId': installationId,
@@ -166,12 +179,11 @@ class PushNotificationService {
     }, SetOptions(merge: true));
   }
 
-  /// Removes this device's FID from `users/{uid}` when push notifications are turned off or on sign-out.
   Future<void> removeCurrentDeviceRegistration(String uid) async {
     final cachedFid = _lastInstallationId;
     _lastInstallationId = null;
-
     final currentUser = FirebaseAuth.instance.currentUser;
+
     if (currentUser != null &&
         currentUser.uid == uid &&
         uid.isNotEmpty &&
@@ -185,16 +197,12 @@ class PushNotificationService {
               'fcmInstallationIds': FieldValue.arrayRemove([cachedFid]),
             }, SetOptions(merge: true))
             .timeout(const Duration(seconds: 3));
-      } catch (_) {
-        // Safe no-op if already signed out, offline, or rules reject
-      }
+      } catch (_) {}
     }
 
     try {
       await _messaging.unregister();
-    } catch (_) {
-      // Safe no-op on platforms without Play Services / APNs
-    }
+    } catch (_) {}
   }
 
   Future<void> _handleForegroundMessage(RemoteMessage message) async {
@@ -204,7 +212,6 @@ class PushNotificationService {
         notification?.title ?? (message.data['title'] as String?) ?? 'Biblio';
     final body = notification?.body ?? (message.data['body'] as String?) ?? '';
     final route = (message.data['route'] as String?) ?? '';
-
     if (body.isEmpty && notification == null) return;
 
     await _localNotifications.show(
@@ -238,8 +245,6 @@ class PushNotificationService {
       _pendingInitialRoute = route;
     }
   }
-
-  String? _pendingInitialRoute;
 
   void setNavigationHandler(void Function(String route) onNavigateRoute) {
     _onNavigateRoute = onNavigateRoute;

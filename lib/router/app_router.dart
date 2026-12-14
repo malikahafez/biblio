@@ -951,7 +951,7 @@ class AppRouter {
                                           .timeout(const Duration(seconds: 3));
                                     } catch (_) {}
                                   }
-                                  await authService.signOut();
+                                  await authService.signOut(pushService: pushService);
                                   if (context.mounted) {
                                     context.go('/login');
                                   }

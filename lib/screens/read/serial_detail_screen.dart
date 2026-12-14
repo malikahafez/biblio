@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:provider/provider.dart';
+
 import '../../models/app_models.dart';
 import '../../services/auth_firestore_service.dart';
 import '../../theme/app_theme.dart';
@@ -87,6 +88,59 @@ class _SerialDetailScreenState extends State<SerialDetailScreen> {
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
     super.dispose();
+  }
+
+  double computeSingleIssueProgress({
+    required SerialProgressModel? progressModel,
+    required int issueNumber,
+    required int currentIssue,
+    double estimatedMaxExtentPerIssue = 1800.0,
+  }) {
+    if (progressModel == null) return 0.0;
+
+    final isCompleted =
+        progressModel.completedIssues.contains(issueNumber) ||
+        issueNumber < currentIssue;
+    if (isCompleted) return 1.0;
+
+    if (issueNumber == currentIssue) {
+      final savedOffset =
+          progressModel.issueScrollOffsets[issueNumber.toString()] ??
+          progressModel.lastScrollOffset;
+      if (savedOffset > 0 && estimatedMaxExtentPerIssue > 0) {
+        return (savedOffset / estimatedMaxExtentPerIssue).clamp(0.0, 0.99);
+      }
+      // If overall progress already moved past prior issues, derive remaining fraction
+      return 0.0;
+    }
+
+    return 0.0;
+  }
+
+  double computeTotalSerialProgress({
+    required SerialProgressModel? progressModel,
+    required int totalIssues,
+    double estimatedMaxExtentPerIssue = 1800.0,
+  }) {
+    if (progressModel == null) return 0.0;
+    final safeTotal = totalIssues > 0 ? totalIssues : progressModel.totalIssues;
+    if (safeTotal <= 0) return progressModel.progress.clamp(0.0, 1.0);
+
+    if (progressModel.completedIssues.isNotEmpty) {
+      double totalUnits = 0.0;
+      for (int issue = 1; issue <= safeTotal; issue++) {
+        totalUnits += computeSingleIssueProgress(
+          progressModel: progressModel,
+          issueNumber: issue,
+          currentIssue: progressModel.currentIssue,
+          estimatedMaxExtentPerIssue: estimatedMaxExtentPerIssue,
+        );
+      }
+      final computed = (totalUnits / safeTotal).clamp(0.0, 1.0);
+      return computed > 0 ? computed : progressModel.progress.clamp(0.0, 1.0);
+    }
+
+    return progressModel.progress.clamp(0.0, 1.0);
   }
 
   void _onScroll() {
@@ -207,8 +261,8 @@ class _SerialDetailScreenState extends State<SerialDetailScreen> {
                 : widget.releaseYear;
             final resolvedCoverUrl =
                 (dbBook?.coverUrl != null && dbBook!.coverUrl!.isNotEmpty)
-                    ? dbBook.coverUrl
-                    : widget.coverUrl;
+                ? dbBook.coverUrl
+                : widget.coverUrl;
             final totalIssuesCount = (dbBook != null && dbBook.totalIssues > 0)
                 ? dbBook.totalIssues
                 : (widget.issues.isNotEmpty ? widget.issues.length : 1);
@@ -220,7 +274,8 @@ class _SerialDetailScreenState extends State<SerialDetailScreen> {
               builder: (context, progSnap) {
                 final dbProg = progSnap.data as SerialProgressModel?;
                 final currentIssueNum = dbProg?.currentIssue ?? 1;
-                final unlockedCount = dbProg?.unlockedIssuesCount ??
+                final unlockedCount =
+                    dbProg?.unlockedIssuesCount ??
                     (widget.highestDownloadedIssue > 1
                         ? widget.highestDownloadedIssue
                         : 1);
@@ -230,11 +285,15 @@ class _SerialDetailScreenState extends State<SerialDetailScreen> {
                     ? (dbProg.isPaused || dbProg.status == 'paused')
                     : (widget.isPaused || widget.initialPaused);
                 final effectivePaused = _overridePaused ?? pausedInDb;
-                final hourInDb = dbProg?.preferredDeliveryHour ??
+                final hourInDb =
+                    dbProg?.preferredDeliveryHour ??
                     widget.initialReleaseTime.hour;
                 final effectiveHour = _overrideHour ?? hourInDb;
                 final releaseTime = TimeOfDay(hour: effectiveHour, minute: 0);
-
+                final totalProgressValue = computeTotalSerialProgress(
+                  progressModel: dbProg,
+                  totalIssues: totalIssuesCount,
+                );
                 return StreamBuilder(
                   stream: authService.streamBookIssuesDetails(widget.bookId),
                   builder: (context, issuesSnap) {
@@ -244,11 +303,13 @@ class _SerialDetailScreenState extends State<SerialDetailScreen> {
                     if (dbIssues.isNotEmpty) {
                       resolvedIssues = dbIssues.map((item) {
                         final issue = item as SerialIssueModel;
-                        final isDone = issue.issueNumber < currentIssueNum ||
+                        final isDone =
+                            issue.issueNumber < currentIssueNum ||
                             resolvedProgress >= 1.0;
                         final isCurrent = issue.issueNumber == currentIssueNum;
-                        final itemProgress =
-                            isDone ? 1.0 : (isCurrent ? resolvedProgress : 0.0);
+                        final itemProgress = isDone
+                            ? 1.0
+                            : (isCurrent ? resolvedProgress : 0.0);
                         return SerialIssueItem(
                           issueNumber: issue.issueNumber,
                           title: issue.title,
@@ -270,8 +331,8 @@ class _SerialDetailScreenState extends State<SerialDetailScreen> {
                           progress: isDone
                               ? 1.0
                               : (num == currentIssueNum
-                                  ? resolvedProgress
-                                  : 0.0),
+                                    ? resolvedProgress
+                                    : 0.0),
                           isCompleted: isDone,
                           isAvailable: num <= unlockedCount,
                         );
@@ -307,39 +368,39 @@ class _SerialDetailScreenState extends State<SerialDetailScreen> {
                                   final horizontalPadding = isWide
                                       ? 36.0
                                       : isTablet
-                                          ? 32.0
-                                          : isCompactPhone
-                                              ? 16.0
-                                              : 22.0;
+                                      ? 32.0
+                                      : isCompactPhone
+                                      ? 16.0
+                                      : 22.0;
                                   final verticalPadding =
                                       isShortViewport || isCompactPhone
-                                          ? 12.0
-                                          : 18.0;
+                                      ? 12.0
+                                      : 18.0;
 
                                   final coverWidth = isCompactPhone
                                       ? 104.0
                                       : isShortViewport
-                                          ? 114.0
-                                          : isWide
-                                              ? 156.0
-                                              : 130.0;
-                                  final coverHeight =
-                                      (coverWidth * 1.35).roundToDouble();
+                                      ? 114.0
+                                      : isWide
+                                      ? 156.0
+                                      : 130.0;
+                                  final coverHeight = (coverWidth * 1.35)
+                                      .roundToDouble();
                                   final ringSize =
                                       isCompactPhone || isShortViewport
-                                          ? 88.0
-                                          : 112.0;
+                                      ? 88.0
+                                      : 112.0;
                                   final ringStroke =
                                       isCompactPhone || isShortViewport
-                                          ? 8.0
-                                          : 10.0;
+                                      ? 8.0
+                                      : 10.0;
                                   final titleFontSize = isCompactPhone
                                       ? 19.0
                                       : isShortViewport
-                                          ? 20.0
-                                          : isWide
-                                              ? 24.0
-                                              : 22.0;
+                                      ? 20.0
+                                      : isWide
+                                      ? 24.0
+                                      : 22.0;
 
                                   final bookHeaderSection = Row(
                                     crossAxisAlignment:
@@ -351,17 +412,18 @@ class _SerialDetailScreenState extends State<SerialDetailScreen> {
                                           width: coverWidth,
                                           height: coverHeight,
                                           color: colors.surfaceCard,
-                                          child: (resolvedCoverUrl != null &&
+                                          child:
+                                              (resolvedCoverUrl != null &&
                                                   resolvedCoverUrl.isNotEmpty)
                                               ? Image.network(
                                                   resolvedCoverUrl,
                                                   fit: BoxFit.cover,
                                                   errorBuilder: (_, _, _) =>
                                                       Icon(
-                                                    Icons.menu_book_rounded,
-                                                    size: 38,
-                                                    color: colors.textMuted,
-                                                  ),
+                                                        Icons.menu_book_rounded,
+                                                        size: 38,
+                                                        color: colors.textMuted,
+                                                      ),
                                                 )
                                               : Icon(
                                                   Icons.menu_book_rounded,
@@ -404,7 +466,7 @@ class _SerialDetailScreenState extends State<SerialDetailScreen> {
                                               height: isShortViewport ? 10 : 14,
                                             ),
                                             ReadingProgressRing(
-                                              progress: resolvedProgress,
+                                              progress: totalProgressValue,
                                               size: ringSize,
                                               strokeWidth: ringStroke,
                                               showReadCaption: true,
@@ -420,8 +482,9 @@ class _SerialDetailScreenState extends State<SerialDetailScreen> {
                                       Container(
                                         decoration: BoxDecoration(
                                           color: colors.surfaceCard,
-                                          borderRadius:
-                                              BorderRadius.circular(10),
+                                          borderRadius: BorderRadius.circular(
+                                            10,
+                                          ),
                                         ),
                                         child: Column(
                                           children: [
@@ -471,13 +534,14 @@ class _SerialDetailScreenState extends State<SerialDetailScreen> {
                                                 if (uid.isNotEmpty) {
                                                   await authService
                                                       .updateSerialPauseState(
-                                                    uid: uid,
-                                                    bookId: widget.bookId,
-                                                    paused: val,
-                                                  );
+                                                        uid: uid,
+                                                        bookId: widget.bookId,
+                                                        paused: val,
+                                                      );
                                                 }
-                                                widget.onPauseToggled
-                                                    ?.call(val);
+                                                widget.onPauseToggled?.call(
+                                                  val,
+                                                );
                                               },
                                             ),
                                             Divider(
@@ -499,10 +563,11 @@ class _SerialDetailScreenState extends State<SerialDetailScreen> {
                                                 if (uid.isNotEmpty) {
                                                   await authService
                                                       .addToTbrAndPauseSerial(
-                                                    uid: uid,
-                                                    bookId: widget.bookId,
-                                                    bookTitle: resolvedTitle,
-                                                  );
+                                                        uid: uid,
+                                                        bookId: widget.bookId,
+                                                        bookTitle:
+                                                            resolvedTitle,
+                                                      );
                                                 }
                                                 widget.onAddToTbrAndPause
                                                     ?.call();
@@ -558,17 +623,47 @@ class _SerialDetailScreenState extends State<SerialDetailScreen> {
                                           ),
                                         );
                                       }
+
                                       return Column(
                                         children: unreadIssues.map((raw) {
                                           final issue = raw as SerialIssueItem;
+                                          final issueFraction =
+                                              computeSingleIssueProgress(
+                                                progressModel: dbProg,
+                                                issueNumber: issue.issueNumber,
+                                                currentIssue:
+                                                    dbProg?.currentIssue ?? 1,
+                                              );
+                                          final isIssueDone =
+                                              (dbProg?.completedIssues.contains(
+                                                    issue.issueNumber,
+                                                  ) ??
+                                                  false) ||
+                                              issue.issueNumber <
+                                                  (dbProg?.currentIssue ?? 1) ||
+                                              issue.isCompleted;
+                                          final effectiveProgress = isIssueDone
+                                              ? 1.0
+                                              : (issueFraction > 0
+                                                        ? issueFraction
+                                                        : issue.progress)
+                                                    .clamp(0.0, 1.0);
+
                                           return IssueRowCard(
                                             issueNumber: issue.issueNumber,
                                             title: issue.title,
-                                            progress: issue.progress,
-                                            isLocked: !issue.isAvailable &&
+                                            progress: effectiveProgress,
+                                            isLocked:
+                                                !issue.isAvailable &&
                                                 !effectivePremium,
-                                            onTap: () => widget
-                                                .onOpenIssue(issue.issueNumber),
+                                            onTap: () {
+                                              if (issue.isAvailable ||
+                                                  effectivePremium) {
+                                                widget.onOpenIssue(
+                                                  issue.issueNumber,
+                                                );
+                                              }
+                                            },
                                           );
                                         }).toList(),
                                       );
@@ -576,16 +671,38 @@ class _SerialDetailScreenState extends State<SerialDetailScreen> {
                                       return Column(
                                         children: resolvedIssues.map((raw) {
                                           final issue = raw as SerialIssueItem;
+                                          final issueFraction =
+                                              computeSingleIssueProgress(
+                                                progressModel: dbProg,
+                                                issueNumber: issue.issueNumber,
+                                                currentIssue:
+                                                    dbProg?.currentIssue ?? 1,
+                                              );
+                                          final isIssueDone =
+                                              issue.isCompleted ||
+                                              (dbProg?.completedIssues.contains(
+                                                    issue.issueNumber,
+                                                  ) ??
+                                                  false) ||
+                                              issue.issueNumber <
+                                                  (dbProg?.currentIssue ?? 1);
+                                          final effectiveProgress = isIssueDone
+                                              ? 1.0
+                                              : (issueFraction > 0
+                                                        ? issueFraction
+                                                        : issue.progress)
+                                                    .clamp(0.0, 1.0);
+
                                           return IssueRowCard(
                                             issueNumber: issue.issueNumber,
                                             title: issue.title,
-                                            progress: issue.isCompleted
-                                                ? 1.0
-                                                : issue.progress,
-                                            isLocked: !issue.isAvailable &&
+                                            progress: effectiveProgress,
+                                            isLocked:
+                                                !issue.isAvailable &&
                                                 !effectivePremium,
-                                            onTap: () => widget
-                                                .onOpenIssue(issue.issueNumber),
+                                            onTap: () => widget.onOpenIssue(
+                                              issue.issueNumber,
+                                            ),
                                           );
                                         }).toList(),
                                       );
@@ -632,9 +749,10 @@ class _SerialDetailScreenState extends State<SerialDetailScreen> {
                                                               _selectedTab,
                                                           onChanged: (idx) =>
                                                               setState(
-                                                            () => _selectedTab =
-                                                                idx,
-                                                          ),
+                                                                () =>
+                                                                    _selectedTab =
+                                                                        idx,
+                                                              ),
                                                         ),
                                                         const SizedBox(
                                                           height: 16,
@@ -668,8 +786,9 @@ class _SerialDetailScreenState extends State<SerialDetailScreen> {
                                                     selectedIndex: _selectedTab,
                                                     onChanged: (idx) =>
                                                         setState(
-                                                      () => _selectedTab = idx,
-                                                    ),
+                                                          () => _selectedTab =
+                                                              idx,
+                                                        ),
                                                   ),
                                                   const SizedBox(height: 16),
                                                   buildTabBody(),

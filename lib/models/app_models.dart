@@ -190,15 +190,19 @@ class SerialIssueModel {
 class SerialProgressModel {
   final String bookId;
   final String userId;
-  final String status; // 'subscribed' | 'paused' | 'completed'
+  final String status;
   final int currentIssue;
   final int unlockedIssuesCount;
   final int totalIssues;
-  final double progress; // 0.0 to 1.0
+  final double progress;
   final bool isPaused;
   final int intervalHours;
   final int preferredDeliveryHour;
   final DateTime updatedAt;
+  final List<int> completedIssues;
+  final Map<String, double> issueScrollOffsets;
+  final double lastScrollOffset;
+  final int? lastReadIssue;
 
   const SerialProgressModel({
     required this.bookId,
@@ -208,16 +212,49 @@ class SerialProgressModel {
     this.unlockedIssuesCount = 1,
     this.totalIssues = 20,
     required this.progress,
-    this.isPaused = false,
+    required this.isPaused,
     this.intervalHours = 24,
     this.preferredDeliveryHour = 9,
     required this.updatedAt,
+    this.completedIssues = const [],
+    this.issueScrollOffsets = const {},
+    this.lastScrollOffset = 0.0,
+    this.lastReadIssue,
   });
 
   factory SerialProgressModel.fromMap(String bookId, Map map) {
     final ts = map['updatedAt'];
     final current = (map['currentIssue'] as num?)?.toInt() ?? 1;
     final unlocked = (map['unlockedIssuesCount'] as num?)?.toInt() ?? current;
+    final rawCompleted = (map['completedIssues'] as List?) ?? const [];
+    final parsedCompleted =
+        rawCompleted
+            .map(
+              (e) => (e is num) ? e.toInt() : int.tryParse(e.toString()) ?? 0,
+            )
+            .where((n) => n > 0)
+            .toSet()
+            .toList()
+          ..sort();
+
+    final rawOffsets = (map['issueScrollOffsets'] as Map?) ?? const {};
+    final parsedOffsets = <String, double>{
+      for (final entry in rawOffsets.entries)
+        if (entry.value is num)
+          entry.key.toString(): (entry.value as num).toDouble().clamp(
+            0.0,
+            double.infinity,
+          ),
+    };
+
+    final parsedLastOffset =
+        ((map['lastScrollOffset'] as num?)?.toDouble() ?? 0.0).clamp(
+          0.0,
+          double.infinity,
+        );
+
+    final parsedLastIssue = (map['lastReadIssue'] as num?)?.toInt();
+
     return SerialProgressModel(
       bookId: bookId,
       userId: (map['userId'] as String?) ?? '',
@@ -231,6 +268,10 @@ class SerialProgressModel {
       preferredDeliveryHour:
           (map['preferredDeliveryHour'] as num?)?.toInt() ?? 9,
       updatedAt: ts is Timestamp ? ts.toDate() : DateTime.now(),
+      completedIssues: parsedCompleted,
+      issueScrollOffsets: parsedOffsets,
+      lastScrollOffset: parsedLastOffset,
+      lastReadIssue: parsedLastIssue,
     );
   }
 
@@ -251,6 +292,10 @@ class SerialProgressModel {
       'intervalHours': intervalHours,
       'preferredDeliveryHour': preferredDeliveryHour,
       'updatedAt': Timestamp.fromDate(updatedAt),
+      'completedIssues': completedIssues,
+      'issueScrollOffsets': issueScrollOffsets,
+      'lastScrollOffset': lastScrollOffset,
+      if (lastReadIssue != null) 'lastReadIssue': lastReadIssue,
     };
   }
 }
@@ -446,8 +491,7 @@ class SerialSubscriptionSchedule {
       preferredDeliveryHour:
           (map['preferredDeliveryHour'] as num?)?.toInt() ?? 9,
       isCustomSchedule: (map['isCustomSchedule'] as bool?) ?? false,
-      lastDownloadedAt:
-          lastTs is Timestamp ? lastTs.toDate() : DateTime.now(),
+      lastDownloadedAt: lastTs is Timestamp ? lastTs.toDate() : DateTime.now(),
       nextDeliveryAt: nextTs is Timestamp
           ? nextTs.toDate()
           : DateTime.now().add(const Duration(hours: 24)),
@@ -469,7 +513,9 @@ class SerialSubscriptionSchedule {
     };
   }
 }
+
 class FreemiumLimits {
   static const int maxFreeActiveSerials = 3;
-  static const int maxFreeActiveClubs = 2; // Combined hosted + joined active clubs
+  static const int maxFreeActiveClubs =
+      2; // Combined hosted + joined active clubs
 }

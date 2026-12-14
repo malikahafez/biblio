@@ -1,3 +1,4 @@
+import 'package:biblio/services/push_notification_service.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
@@ -104,7 +105,19 @@ class AuthFirestoreService {
     );
   }
 
-  Future<void> signOut() => _auth.signOut();
+  Future<void> signOut({PushNotificationService? pushService}) async {
+    final currentUid = _auth.currentUser?.uid ?? '';
+    if (currentUid.isNotEmpty && pushService != null) {
+      try {
+        await pushService
+            .removeCurrentDeviceRegistration(currentUid)
+            .timeout(const Duration(seconds: 3));
+      } catch (_) {
+        // Proceed with sign-out even if network or unregister fails
+      }
+    }
+    await _auth.signOut();
+  }
 
   Stream<AppUser?> streamUserProfile(String uid) {
     if (uid.isEmpty) return Stream.value(null);
@@ -1160,6 +1173,59 @@ class AuthFirestoreService {
     }
   }
 
+  Future<void> saveIssueScrollPosition({
+    required String uid,
+    required String bookId,
+    required int issueNumber,
+    required double scrollOffset,
+    required double issueProgress,
+    required double overallProgress,
+  }) async {
+    if (uid.trim().isEmpty || bookId.trim().isEmpty) return;
+
+    final clampedIssueProgress = issueProgress.clamp(0.0, 1.0);
+    final clampedOverallProgress = overallProgress.clamp(0.0, 1.0);
+
+    await _db
+        .collection('users')
+        .doc(uid.trim())
+        .collection('serial_progress')
+        .doc(bookId.trim())
+        .set({
+          'currentIssue': issueNumber,
+          'lastReadIssue': issueNumber,
+          'lastScrollOffset': scrollOffset,
+          'issueProgress': clampedIssueProgress,
+          'progress': clampedOverallProgress,
+          'issueScrollOffsets': {issueNumber.toString(): scrollOffset},
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+  }
+
+  Future<void> markIssueCompleted({
+    required String uid,
+    required String bookId,
+    required int issueNumber,
+    required int totalIssues,
+  }) async {
+    if (uid.isEmpty || bookId.isEmpty) return;
+    final safeTotal = totalIssues > 0 ? totalIssues : 1;
+    final completedFraction = (issueNumber / safeTotal).clamp(0.0, 1.0);
+    await _db
+        .collection('users')
+        .doc(uid)
+        .collection('serialProgress')
+        .doc(bookId)
+        .set({
+          'completedIssues': FieldValue.arrayUnion([issueNumber]),
+          'lastCompletedIssue': issueNumber,
+          'lastScrollOffset': 0.0,
+          'issueScrollOffsets': {issueNumber.toString(): 0.0},
+          'progress': completedFraction,
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+  }
+
   Stream streamReaderPreferences(String uid) {
     if (uid.isEmpty) return Stream.value(const {});
     return _usersCol
@@ -1508,6 +1574,9 @@ class AuthFirestoreService {
   }
 
   /// Creates an in-app + FCM-trigger notification document for [recipientUid].
+  /// Creates an in-app + FCM-trigger notification document for [recipientUid].
+  /// Creating or updating this document triggers Firestore v2 Cloud Functions
+  /// (`onDocumentCreated`, `onDocumentUpdated`, `onDocumentWritten`).
   Future<void> createUserNotification({
     required String recipientUid,
     required String
@@ -1535,8 +1604,26 @@ class AuthFirestoreService {
       'bookId': bookId ?? '',
       'isRead': false,
       'deliverPush': pushEnabled,
+      'pushSentAt': null,
       'createdAt': FieldValue.serverTimestamp(),
     });
+  }
+
+  /// Optional helper if you re-trigger a push by updating an existing notification doc
+  /// (which fires `onDocumentUpdated` and `onDocumentWritten` in Cloud Functions v2).
+  Future<void> requestPushRedelivery({
+    required String recipientUid,
+    required String notificationId,
+  }) async {
+    if (recipientUid.isEmpty || notificationId.isEmpty) return;
+    await _usersCol
+        .doc(recipientUid)
+        .collection('notifications')
+        .doc(notificationId)
+        .set({
+          'deliverPush': true,
+          'pushRetryRequestedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
   }
 
   Future<void> saveUserFcmToken({

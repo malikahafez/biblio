@@ -1,3 +1,4 @@
+import 'package:biblio/services/firebase_storage_media_service.dart';
 import 'package:biblio/services/push_notification_service.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -9,7 +10,7 @@ import 'package:provider/provider.dart';
 import '../../models/app_models.dart';
 import '../../providers/theme_provider.dart';
 import '../../services/auth_firestore_service.dart';
-import '../../services/google_drive_media_service.dart';
+// import '../../services/google_drive_media_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/collapsible_preferences_card.dart';
 import '../../widgets/error_banner.dart';
@@ -219,7 +220,8 @@ class _AccountScreenState extends State<AccountScreen> {
     final usernameCtrl = TextEditingController(text: currentUsername);
     final emailCtrl = TextEditingController(text: currentEmail);
     final passwordCtrl = TextEditingController();
-    final driveService = context.read<GoogleDriveMediaService>();
+    // final driveService = context.read<GoogleDriveMediaService>();
+    final mediaService = context.read<FirebaseStorageMediaService>();
     bool isSaving = false;
     bool isUploadingAvatar = false;
     String? previewAvatarUrl = currentAvatarUrl;
@@ -243,7 +245,12 @@ class _AccountScreenState extends State<AccountScreen> {
                 isUploadingAvatar = true;
               });
               try {
-                final uploadedUrl = await driveService
+                // final uploadedUrl = await driveService
+                //     .pickAndUploadUserProfileImage(
+                //       uid: user.uid,
+                //       source: source,
+                //     );
+                final uploadedUrl = await mediaService
                     .pickAndUploadUserProfileImage(
                       uid: user.uid,
                       source: source,
@@ -264,9 +271,7 @@ class _AccountScreenState extends State<AccountScreen> {
                   if (mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(
-                        content: Text(
-                          'Profile picture uploaded to Google Drive.',
-                        ),
+                        content: Text('Profile picture uploaded.'),
                       ),
                     );
                   }
@@ -365,7 +370,7 @@ class _AccountScreenState extends State<AccountScreen> {
                             const SizedBox(height: 8),
                             Text(
                               isUploadingAvatar
-                                  ? 'Uploading to Google Drive...'
+                                  ? 'Uploading...'
                                   : 'Change profile picture',
                               style: TextStyle(
                                 fontSize: 13,

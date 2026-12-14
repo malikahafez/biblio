@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:biblio/services/firebase_storage_media_service.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:epubx/epubx.dart';
 import 'package:file_picker/file_picker.dart';
@@ -8,7 +9,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../models/app_models.dart';
-import 'google_drive_media_service.dart';
+// import 'google_drive_media_service.dart';
 import 'gutendex_service.dart';
 import 'serial_cache_service.dart';
 import 'serial_splitter_service.dart';
@@ -692,7 +693,8 @@ class SerialImporterAndDeliveryService with WidgetsBindingObserver {
   Future<CustomEpubImportResult?> pickAndSerializeCustomEpub({
     required String uid,
     required bool isPremiumUser,
-    required GoogleDriveMediaService driveService,
+    // required GoogleDriveMediaService driveService,
+    required FirebaseStorageMediaService mediaService,
     String? customTitle,
     String? customAuthor,
     int chaptersPerIssue = 1,
@@ -791,7 +793,14 @@ class SerialImporterAndDeliveryService with WidgetsBindingObserver {
         .toLowerCase()
         .replaceAll(RegExp(r'[^a-z0-9]+'), '_')
         .replaceAll(RegExp(r'^_|_$'), '');
-    final driveUrl = await driveService.uploadCustomEpubFile(
+    // final driveUrl = await driveService.uploadCustomEpubFile(
+    //   uid: uid,
+    //   serialSlug: slug.isEmpty
+    //       ? '${DateTime.now().millisecondsSinceEpoch}'
+    //       : slug,
+    //   epubBytes: bytes,
+    // );
+    final driveUrl = await mediaService.uploadCustomEpubFile(
       uid: uid,
       serialSlug: slug.isEmpty
           ? '${DateTime.now().millisecondsSinceEpoch}'
@@ -855,7 +864,9 @@ class SerialImporterAndDeliveryService with WidgetsBindingObserver {
     required String uid,
     required bool isPremiumUser,
     required PlatformFile pickedFile,
-    required GoogleDriveMediaService driveService,
+    // required GoogleDriveMediaService driveService,
+    required FirebaseStorageMediaService mediaService,
+
     required EpubUploadCancellationToken cancelToken,
     required ValueChanged<String> onStageChanged,
     String? customTitle,
@@ -964,7 +975,14 @@ class SerialImporterAndDeliveryService with WidgetsBindingObserver {
         .toLowerCase()
         .replaceAll(RegExp(r'[^a-z0-9]+'), '_')
         .replaceAll(RegExp(r'^_|_$'), '');
-    final driveUrl = await driveService.uploadCustomEpubFile(
+    // final driveUrl = await driveService.uploadCustomEpubFile(
+    //   uid: uid,
+    //   serialSlug: slug.isEmpty
+    //       ? '${DateTime.now().millisecondsSinceEpoch}'
+    //       : slug,
+    //   epubBytes: bytes,
+    // );
+    final driveUrl = await mediaService.uploadCustomEpubFile(
       uid: uid,
       serialSlug: slug.isEmpty
           ? '${DateTime.now().millisecondsSinceEpoch}'

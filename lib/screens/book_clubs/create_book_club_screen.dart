@@ -1,10 +1,12 @@
+import 'package:biblio/services/firebase_storage_media_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
+
 import '../../models/app_models.dart';
 import '../../services/auth_firestore_service.dart';
-import '../../services/google_drive_media_service.dart';
+// import '../../services/google_drive_media_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/error_banner.dart';
 import '../../widgets/labeled_text_field.dart';
@@ -34,7 +36,8 @@ class BookClubCreationPayload {
 }
 
 class CreateBookClubScreen extends StatefulWidget {
-  final List availableBooks; // Optional fallback: [{'id': 'b1', 'title': '...'}]
+  final List
+  availableBooks; // Optional fallback: [{'id': 'b1', 'title': '...'}]
   final ValueChanged onSubmit;
 
   const CreateBookClubScreen({
@@ -138,8 +141,13 @@ class _CreateBookClubScreenState extends State<CreateBookClubScreen> {
       _isUploadingCover = true;
     });
     try {
-      final driveService = context.read<GoogleDriveMediaService>();
-      final uploadedUrl = await driveService.pickAndUploadClubCoverImage(
+      // final driveService = context.read<GoogleDriveMediaService>();
+      // final uploadedUrl = await driveService.pickAndUploadClubCoverImage(
+      //   clubId: _draftClubKey,
+      //   source: source,
+      // );
+      final mediaService = context.read<FirebaseStorageMediaService>();
+      final uploadedUrl = await mediaService.pickAndUploadClubCoverImage(
         clubId: _draftClubKey,
         source: source,
       );
@@ -147,7 +155,7 @@ class _CreateBookClubScreenState extends State<CreateBookClubScreen> {
         setState(() => _coverUrl = uploadedUrl);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Club cover image uploaded to Google Drive.'),
+            content: Text('Club cover image uploaded.'),
           ),
         );
       }
@@ -243,8 +251,9 @@ class _CreateBookClubScreenState extends State<CreateBookClubScreen> {
   }) {
     return Column(
       mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment:
-          centerLabel ? CrossAxisAlignment.center : CrossAxisAlignment.start,
+      crossAxisAlignment: centerLabel
+          ? CrossAxisAlignment.center
+          : CrossAxisAlignment.start,
       children: [
         Text(
           'CLUB COVER IMAGE (OPTIONAL)',
@@ -280,78 +289,78 @@ class _CreateBookClubScreenState extends State<CreateBookClubScreen> {
                           CircularProgressIndicator(strokeWidth: 2.5),
                           SizedBox(height: 8),
                           Text(
-                            'Uploading to Google Drive...',
+                            'Uploading...',
                             style: TextStyle(fontSize: 12),
                           ),
                         ],
                       ),
                     )
                   : (hasCover
-                      ? Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            Image.network(
-                              _coverUrl!,
-                              fit: BoxFit.cover,
-                              errorBuilder: (_, _, _) => Center(
-                                child: Icon(
-                                  Icons.broken_image_outlined,
+                        ? Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              Image.network(
+                                _coverUrl!,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, _, _) => Center(
+                                  child: Icon(
+                                    Icons.broken_image_outlined,
+                                    color: textMutedColor,
+                                  ),
+                                ),
+                              ),
+                              Positioned(
+                                right: 10,
+                                bottom: 10,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 6,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: Colors.black.withValues(alpha: 0.65),
+                                    borderRadius: BorderRadius.circular(20),
+                                  ),
+                                  child: const Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.edit_outlined,
+                                        size: 14,
+                                        color: Colors.white,
+                                      ),
+                                      SizedBox(width: 4),
+                                      Text(
+                                        'Change cover',
+                                        style: TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
+                          )
+                        : Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                Icons.add_photo_alternate_outlined,
+                                size: 32,
+                                color: colorScheme.primary,
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                'Tap to upload club cover banner',
+                                style: TextStyle(
+                                  fontSize: 13,
                                   color: textMutedColor,
                                 ),
                               ),
-                            ),
-                            Positioned(
-                              right: 10,
-                              bottom: 10,
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 6,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: Colors.black.withValues(alpha: 0.65),
-                                  borderRadius: BorderRadius.circular(20),
-                                ),
-                                child: const Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.edit_outlined,
-                                      size: 14,
-                                      color: Colors.white,
-                                    ),
-                                    SizedBox(width: 4),
-                                    Text(
-                                      'Change cover',
-                                      style: TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 12,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ],
-                        )
-                      : Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(
-                              Icons.add_photo_alternate_outlined,
-                              size: 32,
-                              color: colorScheme.primary,
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              'Tap to upload club cover banner',
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: textMutedColor,
-                              ),
-                            ),
-                          ],
-                        )),
+                            ],
+                          )),
             ),
           ),
         ),
@@ -374,10 +383,7 @@ class _CreateBookClubScreenState extends State<CreateBookClubScreen> {
         child: Column(
           children: [
             ListTile(
-              leading: Icon(
-                Icons.event_outlined,
-                color: colorScheme.onSurface,
-              ),
+              leading: Icon(Icons.event_outlined, color: colorScheme.onSurface),
               title: const Text('Reading Deadline (Optional)'),
               subtitle: Text(
                 _deadline == null
@@ -385,10 +391,7 @@ class _CreateBookClubScreenState extends State<CreateBookClubScreen> {
                     : '${_deadline!.day.toString().padLeft(2, '0')}/${_deadline!.month.toString().padLeft(2, '0')}/${_deadline!.year}',
                 style: TextStyle(color: textMutedColor),
               ),
-              trailing: Icon(
-                Icons.chevron_right,
-                color: textMutedColor,
-              ),
+              trailing: Icon(Icons.chevron_right, color: textMutedColor),
               onTap: _pickDeadline,
             ),
             Divider(height: 1, color: colorScheme.outlineVariant),
@@ -402,10 +405,7 @@ class _CreateBookClubScreenState extends State<CreateBookClubScreen> {
                 _isPrivate
                     ? 'Hidden from search; invite link only'
                     : 'Visible on Explore page',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: textMutedColor,
-                ),
+                style: TextStyle(fontSize: 12, color: textMutedColor),
               ),
               value: _isPrivate,
               activeThumbColor: colorScheme.primary,
@@ -477,28 +477,30 @@ class _CreateBookClubScreenState extends State<CreateBookClubScreen> {
                       final horizontalPadding = isWide
                           ? 40.0
                           : isTablet
-                              ? 36.0
-                              : isCompactPhone
-                                  ? 16.0
-                                  : 24.0;
-                      final verticalPadding =
-                          isShortViewport || isCompactPhone ? 12.0 : 24.0;
+                          ? 36.0
+                          : isCompactPhone
+                          ? 16.0
+                          : 24.0;
+                      final verticalPadding = isShortViewport || isCompactPhone
+                          ? 12.0
+                          : 24.0;
                       final titleFontSize = isShortViewport
                           ? 22.0
                           : isWide
-                              ? 28.0
-                              : isCompactPhone
-                                  ? 22.0
-                                  : 26.0;
-                      final fieldGap =
-                          isShortViewport || isCompactPhone ? 14.0 : 18.0;
+                          ? 28.0
+                          : isCompactPhone
+                          ? 22.0
+                          : 26.0;
+                      final fieldGap = isShortViewport || isCompactPhone
+                          ? 14.0
+                          : 18.0;
                       final bannerHeight = isShortViewport
                           ? 124.0
                           : isWide
-                              ? 200.0
-                              : isCompactPhone
-                                  ? 130.0
-                                  : 150.0;
+                          ? 200.0
+                          : isCompactPhone
+                          ? 130.0
+                          : 150.0;
 
                       final textFieldsAndSubmit = Column(
                         mainAxisSize: MainAxisSize.min,
@@ -676,8 +678,8 @@ class _CreateBookClubScreenState extends State<CreateBookClubScreen> {
                                         SizedBox(
                                           height:
                                               isShortViewport || isCompactPhone
-                                                  ? 14
-                                                  : 22,
+                                              ? 14
+                                              : 22,
                                         ),
                                         ErrorBanner(message: _errorMessage),
                                         _buildCoverSection(

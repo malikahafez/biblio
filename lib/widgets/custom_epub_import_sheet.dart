@@ -1,7 +1,8 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import '../services/google_drive_media_service.dart';
+// import '../services/google_drive_media_service.dart';
+import '../services/firebase_storage_media_service.dart';
 import '../services/serial_importer_and_delivery_service.dart';
 import '../theme/app_theme.dart';
 
@@ -110,13 +111,16 @@ class _CustomEpubImportSheetState extends State<CustomEpubImportSheet> {
 
     try {
       final serialService = context.read<SerialImporterAndDeliveryService>();
-      final driveService = context.read<GoogleDriveMediaService>();
+      // final driveService = context.read<GoogleDriveMediaService>();
+      final mediaService = context.read<FirebaseStorageMediaService>();
+
 
       final result = await serialService.serializeAndUploadPickedEpub(
         uid: widget.uid,
         isPremiumUser: widget.isPremiumUser,
         pickedFile: file,
-        driveService: driveService,
+        // driveService: driveService,
+        mediaService: mediaService,
         cancelToken: token,
         customTitle: _titleController.text.trim(),
         customAuthor: _authorController.text.trim(),

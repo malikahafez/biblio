@@ -35,6 +35,8 @@ class ExploreScreen extends StatefulWidget {
 class _ExploreScreenState extends State<ExploreScreen> {
   late int _selectedTab;
   final TextEditingController _searchController = TextEditingController();
+  final FocusNode _searchFocusNode = FocusNode();
+  final GlobalKey _searchBarKey = GlobalKey();
   String _searchQuery = '';
   String? _activeCollectionTitle;
   bool _activeCollectionIsClub = false;
@@ -49,6 +51,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
   @override
   void dispose() {
     _searchController.dispose();
+    _searchFocusNode.dispose();
     super.dispose();
   }
 
@@ -501,16 +504,17 @@ class _ExploreScreenState extends State<ExploreScreen> {
                 }
               },
               child: Scaffold(
+                resizeToAvoidBottomInset: false,
                 body: SafeArea(
                   child: LayoutBuilder(
                     builder: (context, constraints) {
                       final width = constraints.maxWidth;
-                      final height = constraints.maxHeight;
-
+                      // Use physical screen height so opening the keyboard never flips breakpoints
+                      final screenHeight = MediaQuery.sizeOf(context).height;
                       final isCompactPhone = width < 380;
                       final isTablet = width >= 600 && width < 840;
                       final isWide = width >= 840;
-                      final isShortViewport = height < 520;
+                      final isShortViewport = screenHeight < 520;
 
                       final horizontalPadding = isWide
                           ? 40.0
@@ -625,37 +629,6 @@ class _ExploreScreenState extends State<ExploreScreen> {
                         required double headingSize,
                         required ValueChanged<String> onSearchChanged,
                       }) {
-                        if (isShortViewport) {
-                          return Row(
-                            children: [
-                              Flexible(
-                                flex: 4,
-                                child: Text(
-                                  headingText,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: headingSize,
-                                    fontWeight: FontWeight.bold,
-                                    color: colorScheme.primary,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 14),
-                              Expanded(
-                                flex: 6,
-                                child: DiscoverySearchBar(
-                                  controller: _searchController,
-                                  hintText: isSerialsTab
-                                      ? 'Search by title or author'
-                                      : 'Search book clubs by name',
-                                  onChanged: onSearchChanged,
-                                ),
-                              ),
-                            ],
-                          );
-                        }
-
                         return Column(
                           children: [
                             Text(
@@ -671,6 +644,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
                             ConstrainedBox(
                               constraints: const BoxConstraints(maxWidth: 680),
                               child: DiscoverySearchBar(
+                                key: _searchBarKey,
                                 controller: _searchController,
                                 hintText: isSerialsTab
                                     ? 'Search by title or author'

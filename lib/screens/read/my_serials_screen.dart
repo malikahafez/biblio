@@ -42,6 +42,7 @@ class MySerialsScreen extends StatefulWidget {
 
 class _MySerialsScreenState extends State<MySerialsScreen> {
   final TextEditingController _searchController = TextEditingController();
+  final GlobalKey _searchBarKey = GlobalKey();
   int _selectedTab = 0; // 0: Subscribed, 1: Paused, 2: Completed, 3: All
   String _query = '';
 
@@ -63,8 +64,7 @@ class _MySerialsScreenState extends State<MySerialsScreen> {
         _ => true,
       };
       final q = _query.trim().toLowerCase();
-      final matchesQuery =
-          q.isEmpty ||
+      final matchesQuery = q.isEmpty ||
           entry.title.toLowerCase().contains(q) ||
           entry.author.toLowerCase().contains(q);
       return matchesTab && matchesQuery;
@@ -91,20 +91,17 @@ class _MySerialsScreenState extends State<MySerialsScreen> {
           builder: (context, progressSnap) {
             final rawProgress = (progressSnap.data as List?) ?? const [];
             final List resolvedEntries;
-
             if (progressSnap.hasData) {
-              final sorted =
-                  rawProgress
-                      .map((item) => item as SerialProgressModel)
-                      .toList()
-                    ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
-
+              final sorted = rawProgress
+                  .map((item) => item as SerialProgressModel)
+                  .toList()
+                ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
               resolvedEntries = sorted.map((prog) {
                 final book = bookById[prog.bookId];
                 final effectiveStatus =
                     prog.isPaused && prog.status != 'completed'
-                    ? 'paused'
-                    : prog.status;
+                        ? 'paused'
+                        : prog.status;
                 return SerialLibraryEntry(
                   bookId: prog.bookId,
                   title: book?.title ?? prog.bookId,
@@ -121,41 +118,37 @@ class _MySerialsScreenState extends State<MySerialsScreen> {
             final visible = _filteredEntries(resolvedEntries);
 
             return Scaffold(
+              resizeToAvoidBottomInset: false,
               body: SafeArea(
                 child: LayoutBuilder(
                   builder: (context, constraints) {
                     final width = constraints.maxWidth;
-                    final height = constraints.maxHeight;
-
+                    final screenHeight = MediaQuery.sizeOf(context).height;
                     final isCompactPhone = width < 380;
                     final isTablet = width >= 600 && width < 840;
                     final isWide = width >= 840;
-                    final isShortViewport = height < 520;
-
+                    final isShortViewport = screenHeight < 520;
                     final horizontalPadding = isWide
                         ? 36.0
                         : isTablet
-                        ? 32.0
-                        : isCompactPhone
-                        ? 16.0
-                        : 20.0;
+                            ? 32.0
+                            : isCompactPhone
+                                ? 16.0
+                                : 20.0;
                     final titleFontSize = isShortViewport
                         ? 20.0
                         : isWide
-                        ? 28.0
-                        : isCompactPhone
-                        ? 22.0
-                        : 26.0;
-
-                    final int rowCount = isWide
-                        ? (visible.length / 2).ceil()
-                        : visible.length;
+                            ? 28.0
+                            : isCompactPhone
+                                ? 22.0
+                                : 26.0;
+                    final int rowCount =
+                        isWide ? (visible.length / 2).ceil() : visible.length;
 
                     return CustomScrollView(
                       keyboardDismissBehavior:
                           ScrollViewKeyboardDismissBehavior.onDrag,
                       slivers: [
-                        // Only show the 52dp top bar spacer on tall portrait screens
                         if (!isShortViewport)
                           SliverToBoxAdapter(
                             child: Container(
@@ -163,8 +156,6 @@ class _MySerialsScreenState extends State<MySerialsScreen> {
                               color: colors.topBarBackground,
                             ),
                           ),
-
-                        // Scrollable header + search bar so it doesn't eat list space
                         SliverToBoxAdapter(
                           child: Padding(
                             padding: EdgeInsets.fromLTRB(
@@ -175,59 +166,32 @@ class _MySerialsScreenState extends State<MySerialsScreen> {
                             ),
                             child: Center(
                               child: ConstrainedBox(
-                                constraints: BoxConstraints(
-                                  maxWidth: isShortViewport ? 960 : 680,
-                                ),
-                                child: isShortViewport
-                                    ? Row(
-                                        children: [
-                                          Text(
-                                            'My Serials',
-                                            style: TextStyle(
-                                              fontSize: titleFontSize,
-                                              fontWeight: FontWeight.bold,
-                                              color: colorScheme.primary,
-                                            ),
-                                          ),
-                                          const SizedBox(width: 16),
-                                          Expanded(
-                                            child: DiscoverySearchBar(
-                                              controller: _searchController,
-                                              hintText:
-                                                  'Search by title or author',
-                                              onChanged: (val) =>
-                                                  setState(() => _query = val),
-                                            ),
-                                          ),
-                                        ],
-                                      )
-                                    : Column(
-                                        children: [
-                                          Text(
-                                            'My Serials',
-                                            textAlign: TextAlign.center,
-                                            style: TextStyle(
-                                              fontSize: titleFontSize,
-                                              fontWeight: FontWeight.bold,
-                                              color: colorScheme.primary,
-                                            ),
-                                          ),
-                                          const SizedBox(height: 12),
-                                          DiscoverySearchBar(
-                                            controller: _searchController,
-                                            hintText:
-                                                'Search by title or author',
-                                            onChanged: (val) =>
-                                                setState(() => _query = val),
-                                          ),
-                                        ],
+                                constraints: const BoxConstraints(maxWidth: 680),
+                                child: Column(
+                                  children: [
+                                    Text(
+                                      'My Serials',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        fontSize: titleFontSize,
+                                        fontWeight: FontWeight.bold,
+                                        color: colorScheme.primary,
                                       ),
+                                    ),
+                                    SizedBox(height: isCompactPhone ? 10 : 12),
+                                    DiscoverySearchBar(
+                                      key: _searchBarKey,
+                                      controller: _searchController,
+                                      hintText: 'Search by title or author',
+                                      onChanged: (val) =>
+                                          setState(() => _query = val),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           ),
                         ),
-
-                        // Pinned tab strip stays accessible while scrolling
                         SliverPersistentHeader(
                           pinned: true,
                           delegate: _PinnedTabHeaderDelegate(
@@ -240,7 +204,6 @@ class _MySerialsScreenState extends State<MySerialsScreen> {
                             ),
                           ),
                         ),
-
                         if (visible.isEmpty)
                           SliverFillRemaining(
                             hasScrollBody: false,
@@ -251,9 +214,8 @@ class _MySerialsScreenState extends State<MySerialsScreen> {
                                   vertical: 20,
                                 ),
                                 child: ConstrainedBox(
-                                  constraints: const BoxConstraints(
-                                    maxWidth: 460,
-                                  ),
+                                  constraints:
+                                      const BoxConstraints(maxWidth: 460),
                                   child: Column(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
@@ -286,74 +248,74 @@ class _MySerialsScreenState extends State<MySerialsScreen> {
                               20,
                             ),
                             sliver: SliverList(
-                              delegate: SliverChildBuilderDelegate((
-                                context,
-                                index,
-                              ) {
-                                if (!isWide) {
-                                  final item =
-                                      visible[index] as SerialLibraryEntry;
+                              delegate: SliverChildBuilderDelegate(
+                                (context, index) {
+                                  if (!isWide) {
+                                    final item =
+                                        visible[index] as SerialLibraryEntry;
+                                    return Center(
+                                      child: ConstrainedBox(
+                                        constraints: const BoxConstraints(
+                                          maxWidth: 680,
+                                        ),
+                                        child: BookItemCard(
+                                          title: item.title,
+                                          author: item.author,
+                                          coverUrl: item.coverUrl,
+                                          onTap: () =>
+                                              widget.onSelectSerial(item),
+                                        ),
+                                      ),
+                                    );
+                                  }
+
+                                  final leftIdx = index * 2;
+                                  final rightIdx = leftIdx + 1;
+                                  final leftItem =
+                                      visible[leftIdx] as SerialLibraryEntry;
+                                  final rightItem = rightIdx < visible.length
+                                      ? visible[rightIdx] as SerialLibraryEntry
+                                      : null;
+
                                   return Center(
                                     child: ConstrainedBox(
                                       constraints: const BoxConstraints(
-                                        maxWidth: 680,
+                                        maxWidth: 1080,
                                       ),
-                                      child: BookItemCard(
-                                        title: item.title,
-                                        author: item.author,
-                                        coverUrl: item.coverUrl,
-                                        onTap: () =>
-                                            widget.onSelectSerial(item),
+                                      child: Row(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Expanded(
+                                            child: BookItemCard(
+                                              title: leftItem.title,
+                                              author: leftItem.author,
+                                              coverUrl: leftItem.coverUrl,
+                                              onTap: () => widget
+                                                  .onSelectSerial(leftItem),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 20),
+                                          Expanded(
+                                            child: rightItem != null
+                                                ? BookItemCard(
+                                                    title: rightItem.title,
+                                                    author: rightItem.author,
+                                                    coverUrl:
+                                                        rightItem.coverUrl,
+                                                    onTap: () => widget
+                                                        .onSelectSerial(
+                                                            rightItem),
+                                                  )
+                                                : const SizedBox.shrink(),
+                                          ),
+                                        ],
                                       ),
                                     ),
                                   );
-                                }
-
-                                final leftIdx = index * 2;
-                                final rightIdx = leftIdx + 1;
-                                final leftItem =
-                                    visible[leftIdx] as SerialLibraryEntry;
-                                final rightItem = rightIdx < visible.length
-                                    ? visible[rightIdx] as SerialLibraryEntry
-                                    : null;
-
-                                return Center(
-                                  child: ConstrainedBox(
-                                    constraints: const BoxConstraints(
-                                      maxWidth: 1080,
-                                    ),
-                                    child: Row(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Expanded(
-                                          child: BookItemCard(
-                                            title: leftItem.title,
-                                            author: leftItem.author,
-                                            coverUrl: leftItem.coverUrl,
-                                            onTap: () =>
-                                                widget.onSelectSerial(leftItem),
-                                          ),
-                                        ),
-                                        const SizedBox(width: 20),
-                                        Expanded(
-                                          child: rightItem != null
-                                              ? BookItemCard(
-                                                  title: rightItem.title,
-                                                  author: rightItem.author,
-                                                  coverUrl: rightItem.coverUrl,
-                                                  onTap: () =>
-                                                      widget.onSelectSerial(
-                                                        rightItem,
-                                                      ),
-                                                )
-                                              : const SizedBox.shrink(),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                );
-                              }, childCount: rowCount),
+                                },
+                                childCount: rowCount,
+                              ),
                             ),
                           ),
                       ],

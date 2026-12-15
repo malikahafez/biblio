@@ -1,7 +1,9 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+
 import '../../models/app_models.dart';
 import '../../services/auth_firestore_service.dart';
 import '../../theme/app_theme.dart';
@@ -66,7 +68,9 @@ class _TbrListsScreenState extends State<TbrListsScreen> {
           constraints: const BoxConstraints(maxWidth: 440),
           child: TextField(
             controller: controller,
-            decoration: const InputDecoration(hintText: 'e.g., Summer Classics'),
+            decoration: const InputDecoration(
+              hintText: 'e.g., Summer Classics',
+            ),
           ),
         ),
         actions: [
@@ -142,19 +146,20 @@ class _TbrListsScreenState extends State<TbrListsScreen> {
                       final horizontalPadding = isWide
                           ? 40.0
                           : isTablet
-                              ? 36.0
-                              : isCompactPhone
-                                  ? 16.0
-                                  : 28.0;
+                          ? 36.0
+                          : isCompactPhone
+                          ? 16.0
+                          : 28.0;
                       final titleFontSize = isShortViewport
                           ? 21.0
                           : isWide
-                              ? 28.0
-                              : isCompactPhone
-                                  ? 22.0
-                                  : 26.0;
-                      final sectionGap =
-                          isShortViewport || isCompactPhone ? 14.0 : 20.0;
+                          ? 28.0
+                          : isCompactPhone
+                          ? 22.0
+                          : 26.0;
+                      final sectionGap = isShortViewport || isCompactPhone
+                          ? 14.0
+                          : 20.0;
 
                       return SingleChildScrollView(
                         controller: _scrollController,
@@ -221,15 +226,17 @@ class _TbrListsScreenState extends State<TbrListsScreen> {
                                       ),
                                       itemBuilder: (context, index) {
                                         final list = lists[index] as Map;
-                                        final id = (list['id'] as String?) ?? '';
+                                        final id =
+                                            (list['id'] as String?) ?? '';
                                         final name =
                                             (list['name'] as String?) ??
-                                                'Untitled List';
+                                            'Untitled List';
 
                                         return ListTile(
                                           contentPadding: EdgeInsets.symmetric(
-                                            horizontal:
-                                                isCompactPhone ? 16 : 20,
+                                            horizontal: isCompactPhone
+                                                ? 16
+                                                : 20,
                                             vertical: isShortViewport ? 2 : 4,
                                           ),
                                           title: Text(
@@ -320,7 +327,23 @@ class _TbrListDetailScreenState extends State<TbrListDetailScreen> {
   }
 
   void _shareListLink(BuildContext context) {
-    final shareUrl = 'https://biblio.app/list/${widget.listId}';
+    final ownerUid = (FirebaseAuth.instance.currentUser?.uid ?? '');
+
+    if (ownerUid.isEmpty || widget.listId.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not generate share link for this list.'),
+        ),
+      );
+      return;
+    }
+
+    final shareUri = Uri.https('biblio.app', '/tbr', {
+      'uid': ownerUid,
+      'listId': widget.listId.trim(),
+    });
+    final shareUrl = shareUri.toString();
+
     Clipboard.setData(ClipboardData(text: shareUrl));
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('List link copied to clipboard: $shareUrl')),
@@ -389,19 +412,20 @@ class _TbrListDetailScreenState extends State<TbrListDetailScreen> {
                           final horizontalPadding = isWide
                               ? 40.0
                               : isTablet
-                                  ? 36.0
-                                  : isCompactPhone
-                                      ? 16.0
-                                      : 24.0;
+                              ? 36.0
+                              : isCompactPhone
+                              ? 16.0
+                              : 24.0;
                           final titleFontSize = isShortViewport
                               ? 21.0
                               : isWide
-                                  ? 28.0
-                                  : isCompactPhone
-                                      ? 22.0
-                                      : 26.0;
-                          final headerGap =
-                              isShortViewport || isCompactPhone ? 12.0 : 18.0;
+                              ? 28.0
+                              : isCompactPhone
+                              ? 22.0
+                              : 26.0;
+                          final headerGap = isShortViewport || isCompactPhone
+                              ? 12.0
+                              : 18.0;
 
                           final int rowCount = isWide
                               ? (resolvedBooks.length / 2).ceil()
@@ -470,15 +494,16 @@ class _TbrListDetailScreenState extends State<TbrListDetailScreen> {
                                         itemCount: rowCount,
                                         itemBuilder: (context, index) {
                                           if (!isWide) {
-                                            final book = resolvedBooks[index]
-                                                as BookModel;
+                                            final book =
+                                                resolvedBooks[index]
+                                                    as BookModel;
                                             return BookItemCard(
                                               title: book.title,
                                               author: book.author,
                                               coverUrl: book.coverUrl,
                                               rating: book.rating,
-                                              onTap: () => widget
-                                                  .onSelectBook(book.id),
+                                              onTap: () =>
+                                                  widget.onSelectBook(book.id),
                                             );
                                           }
 
@@ -489,9 +514,9 @@ class _TbrListDetailScreenState extends State<TbrListDetailScreen> {
                                                   as BookModel;
                                           final rightBook =
                                               rightIdx < resolvedBooks.length
-                                                  ? resolvedBooks[rightIdx]
-                                                      as BookModel
-                                                  : null;
+                                              ? resolvedBooks[rightIdx]
+                                                    as BookModel
+                                              : null;
 
                                           return Row(
                                             crossAxisAlignment:
@@ -505,8 +530,8 @@ class _TbrListDetailScreenState extends State<TbrListDetailScreen> {
                                                   rating: leftBook.rating,
                                                   onTap: () =>
                                                       widget.onSelectBook(
-                                                    leftBook.id,
-                                                  ),
+                                                        leftBook.id,
+                                                      ),
                                                 ),
                                               ),
                                               const SizedBox(width: 24),
@@ -520,10 +545,10 @@ class _TbrListDetailScreenState extends State<TbrListDetailScreen> {
                                                             rightBook.coverUrl,
                                                         rating:
                                                             rightBook.rating,
-                                                        onTap: () => widget
-                                                            .onSelectBook(
-                                                          rightBook.id,
-                                                        ),
+                                                        onTap: () =>
+                                                            widget.onSelectBook(
+                                                              rightBook.id,
+                                                            ),
                                                       )
                                                     : const SizedBox.shrink(),
                                               ),

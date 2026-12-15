@@ -96,22 +96,34 @@ class _SerialDetailScreenState extends State<SerialDetailScreen> {
     required int currentIssue,
     double estimatedMaxExtentPerIssue = 1800.0,
   }) {
-    if (progressModel == null) return 0.0;
+    if (progressModel == null || issueNumber <= 0) return 0.0;
+
+    final safeTotal = progressModel.totalIssues > 0
+        ? progressModel.totalIssues
+        : 1;
+    final completedByBookProgress =
+        (progressModel.progress * safeTotal) >= issueNumber.toDouble();
 
     final isCompleted =
         progressModel.completedIssues.contains(issueNumber) ||
-        issueNumber < currentIssue;
+        issueNumber < currentIssue ||
+        completedByBookProgress;
+
     if (isCompleted) return 1.0;
 
     if (issueNumber == currentIssue) {
+      final rawIssueFraction =
+          (progressModel.progress * safeTotal) - (issueNumber - 1);
+      if (rawIssueFraction > 0) {
+        return rawIssueFraction.clamp(0.0, 0.99);
+      }
+
       final savedOffset =
           progressModel.issueScrollOffsets[issueNumber.toString()] ??
           progressModel.lastScrollOffset;
       if (savedOffset > 0 && estimatedMaxExtentPerIssue > 0) {
         return (savedOffset / estimatedMaxExtentPerIssue).clamp(0.0, 0.99);
       }
-      // If overall progress already moved past prior issues, derive remaining fraction
-      return 0.0;
     }
 
     return 0.0;
@@ -605,7 +617,91 @@ class _SerialDetailScreenState extends State<SerialDetailScreen> {
                                     ],
                                   );
 
+                                  double _resolveIssueProgress({
+                                    required SerialIssueItem issue,
+                                    required SerialProgressModel? dbProg,
+                                    required int totalIssues,
+                                  }) {
+                                    final isCompleted =
+                                        (dbProg?.completedIssues.contains(
+                                              issue.issueNumber,
+                                            ) ??
+                                            false) ||
+                                        issue.isCompleted;
+                                    if (isCompleted) return 1.0;
+
+                                    final currentIssue =
+                                        dbProg?.currentIssue ?? 1;
+                                    final fromHelper =
+                                        computeSingleIssueProgress(
+                                          progressModel: dbProg,
+                                          issueNumber: issue.issueNumber,
+                                          currentIssue: currentIssue,
+                                        );
+
+                                    if (fromHelper > 0) {
+                                      return fromHelper.clamp(0.0, 1.0);
+                                    }
+
+                                    if (dbProg != null &&
+                                        issue.issueNumber ==
+                                            dbProg.currentIssue) {
+                                      final safeTotal = totalIssues > 0
+                                          ? totalIssues
+                                          : (dbProg.totalIssues > 0
+                                                ? dbProg.totalIssues
+                                                : 1);
+                                      final derived =
+                                          ((dbProg.progress * safeTotal) -
+                                                  (issue.issueNumber - 1))
+                                              .clamp(0.0, 1.0);
+                                      if (derived > 0) return derived;
+                                    }
+
+                                    return issue.progress.clamp(0.0, 1.0);
+                                  }
+
+                                  Widget _buildIssueRow({
+                                    required SerialIssueItem issue,
+                                    required SerialProgressModel? dbProg,
+                                    required int totalIssues,
+                                    required bool effectivePremium,
+                                    required bool requireAvailableToOpen,
+                                  }) {
+                                    final effectiveProgress =
+                                        _resolveIssueProgress(
+                                          issue: issue,
+                                          dbProg: dbProg,
+                                          totalIssues: totalIssues,
+                                        );
+                                    final canOpen =
+                                        !requireAvailableToOpen ||
+                                        issue.isAvailable ||
+                                        effectivePremium;
+
+                                    return IssueRowCard(
+                                      issueNumber: issue.issueNumber,
+                                      title: issue.title,
+                                      progress: effectiveProgress,
+                                      isLocked:
+                                          !issue.isAvailable &&
+                                          !effectivePremium,
+                                      onTap: canOpen
+                                          ? () => widget.onOpenIssue(
+                                              issue.issueNumber,
+                                            )
+                                          : null,
+                                    );
+                                  }
+
                                   Widget buildTabBody() {
+                                    final totalIssues =
+                                        dbProg?.totalIssues ??
+                                        (resolvedIssues.length >
+                                                unreadIssues.length
+                                            ? resolvedIssues.length
+                                            : unreadIssues.length);
+
                                     if (_selectedTab == 0) {
                                       if (unreadIssues.isEmpty) {
                                         return Padding(
@@ -625,86 +721,33 @@ class _SerialDetailScreenState extends State<SerialDetailScreen> {
                                       }
 
                                       return Column(
-                                        children: unreadIssues.map((raw) {
-                                          final issue = raw as SerialIssueItem;
-                                          final issueFraction =
-                                              computeSingleIssueProgress(
-                                                progressModel: dbProg,
-                                                issueNumber: issue.issueNumber,
-                                                currentIssue:
-                                                    dbProg?.currentIssue ?? 1,
-                                              );
-                                          final isIssueDone =
-                                              (dbProg?.completedIssues.contains(
-                                                    issue.issueNumber,
-                                                  ) ??
-                                                  false) ||
-                                              issue.issueNumber <
-                                                  (dbProg?.currentIssue ?? 1) ||
-                                              issue.isCompleted;
-                                          final effectiveProgress = isIssueDone
-                                              ? 1.0
-                                              : (issueFraction > 0
-                                                        ? issueFraction
-                                                        : issue.progress)
-                                                    .clamp(0.0, 1.0);
-
-                                          return IssueRowCard(
-                                            issueNumber: issue.issueNumber,
-                                            title: issue.title,
-                                            progress: effectiveProgress,
-                                            isLocked:
-                                                !issue.isAvailable &&
-                                                !effectivePremium,
-                                            onTap: () {
-                                              if (issue.isAvailable ||
-                                                  effectivePremium) {
-                                                widget.onOpenIssue(
-                                                  issue.issueNumber,
-                                                );
-                                              }
-                                            },
-                                          );
-                                        }).toList(),
+                                        children: unreadIssues
+                                            .map(
+                                              (raw) => _buildIssueRow(
+                                                issue: raw as SerialIssueItem,
+                                                dbProg: dbProg,
+                                                totalIssues: totalIssues,
+                                                effectivePremium:
+                                                    effectivePremium,
+                                                requireAvailableToOpen: true,
+                                              ),
+                                            )
+                                            .toList(),
                                       );
                                     } else if (_selectedTab == 1) {
                                       return Column(
-                                        children: resolvedIssues.map((raw) {
-                                          final issue = raw as SerialIssueItem;
-                                          final issueFraction =
-                                              computeSingleIssueProgress(
-                                                progressModel: dbProg,
-                                                issueNumber: issue.issueNumber,
-                                                currentIssue:
-                                                    dbProg?.currentIssue ?? 1,
-                                              );
-                                          final isIssueDone =
-                                              issue.isCompleted ||
-                                              (dbProg?.completedIssues.contains(
-                                                    issue.issueNumber,
-                                                  ) ??
-                                                  false) ||
-                                              issue.issueNumber <
-                                                  (dbProg?.currentIssue ?? 1);
-                                          final effectiveProgress = isIssueDone
-                                              ? 1.0
-                                              : (issueFraction > 0
-                                                        ? issueFraction
-                                                        : issue.progress)
-                                                    .clamp(0.0, 1.0);
-
-                                          return IssueRowCard(
-                                            issueNumber: issue.issueNumber,
-                                            title: issue.title,
-                                            progress: effectiveProgress,
-                                            isLocked:
-                                                !issue.isAvailable &&
-                                                !effectivePremium,
-                                            onTap: () => widget.onOpenIssue(
-                                              issue.issueNumber,
-                                            ),
-                                          );
-                                        }).toList(),
+                                        children: resolvedIssues
+                                            .map(
+                                              (raw) => _buildIssueRow(
+                                                issue: raw as SerialIssueItem,
+                                                dbProg: dbProg,
+                                                totalIssues: totalIssues,
+                                                effectivePremium:
+                                                    effectivePremium,
+                                                requireAvailableToOpen: false,
+                                              ),
+                                            )
+                                            .toList(),
                                       );
                                     } else {
                                       return settingsTabContent;

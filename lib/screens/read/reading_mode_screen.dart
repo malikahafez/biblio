@@ -4,7 +4,6 @@ import 'dart:math';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
@@ -12,12 +11,30 @@ import '../../models/app_models.dart';
 import '../../services/auth_firestore_service.dart';
 import '../../theme/app_theme.dart';
 
-class _ParagraphSlice {
+class _PendingProgressSync {
+  final String bookId;
+  final int issueNumber;
+  final int totalIssues;
+  final double scrollOffset;
+  final double issueFraction;
+  final double overallProgress;
+
+  const _PendingProgressSync({
+    required this.bookId,
+    required this.issueNumber,
+    required this.totalIssues,
+    required this.scrollOffset,
+    required this.issueFraction,
+    required this.overallProgress,
+  });
+}
+
+class _ReaderPageSlice {
   final int startOffset;
   final int endOffset;
   final String text;
 
-  const _ParagraphSlice({
+  const _ReaderPageSlice({
     required this.startOffset,
     required this.endOffset,
     required this.text,
@@ -64,12 +81,14 @@ class ReadingModeScreen extends StatefulWidget {
 }
 
 class _ReadingModeScreenState extends State<ReadingModeScreen>
-    with TickerProviderStateMixin {
+    with TickerProviderStateMixin, WidgetsBindingObserver {
   static const String _readerThemeDefault = 'default';
+  _PendingProgressSync? _pendingSync;
+  final PageController _pageController = PageController();
+  int _currentPageIndex = 0;
+  int _totalPages = 1;
+  double _issueProgress = 0.0;
 
-  final ScrollController _scrollController = ScrollController();
-  double _scrollProgress = 0.0;
-  double _latestScrollOffset = 0.0;
   bool _showChrome = true;
   bool _isFinishingIssue = false;
   bool _isCompletingOnOk = false;
@@ -77,7 +96,7 @@ class _ReadingModeScreenState extends State<ReadingModeScreen>
   String? _restoredForKey;
 
   late final AnimationController _confettiController;
-  Timer? _scrollSaveDebounce;
+  Timer? _pageSaveDebounce;
 
   double? _overrideFontSize;
   double? _overrideLineHeight;
@@ -92,9 +111,9 @@ class _ReadingModeScreenState extends State<ReadingModeScreen>
   TextSelection _currentSelection = const TextSelection.collapsed(offset: -1);
   final List<TapGestureRecognizer> _spanRecognizers = [];
 
-  // Cache paragraph slices for fast ListView.builder rendering
-  String _cachedParagraphSource = '';
-  List<_ParagraphSlice> _cachedParagraphs = const [];
+  String _cachedPagesSource = '';
+  int _cachedPagesBudget = -1;
+  List<_ReaderPageSlice> _cachedPages = const [];
 
   bool _streamsInitialized = false;
   late final AuthFirestoreService _authService;
@@ -122,7 +141,7 @@ class _ReadingModeScreenState extends State<ReadingModeScreen>
       vsync: this,
       duration: const Duration(milliseconds: 2200),
     );
-    _scrollController.addListener(_onScrollChanged);
+    WidgetsBinding.instance.addObserver(this);
   }
 
   @override
@@ -147,32 +166,37 @@ class _ReadingModeScreenState extends State<ReadingModeScreen>
   }
 
   void _resetForIssue(int issueNumber) {
-    _scrollSaveDebounce?.cancel();
+    _pageSaveDebounce?.cancel();
     _activeIssueNumber = issueNumber;
-    _scrollProgress = 0.0;
-    _latestScrollOffset = 0.0;
+    _currentPageIndex = 0;
+    _totalPages = 1;
+    _issueProgress = 0.0;
     _showChrome = true;
     _isFinishingIssue = false;
     _isCompletingOnOk = false;
     _showConfetti = false;
     _restoredForKey = null;
     _currentSelection = const TextSelection.collapsed(offset: -1);
+    if (_pageController.hasClients) {
+      _pageController.jumpToPage(0);
+    }
   }
 
   @override
   void dispose() {
-    _scrollSaveDebounce?.cancel();
+    _pageSaveDebounce?.cancel();
     if (_uid.isNotEmpty &&
         _activeBookId != null &&
         _activeBookId!.trim().isNotEmpty &&
         !_isFinishingIssue) {
       unawaited(
-        _persistScrollPositionNow(
+        _persistPageProgressNow(
           resolvedBookId: _activeBookId,
           issueNumber: _activeIssueNumber,
           totalIssues: _activeTotalIssues,
-          offset: _latestScrollOffset,
-          issueFraction: _scrollProgress,
+          pageIndex: _currentPageIndex,
+          totalPages: _totalPages,
+          issueFraction: _issueProgress,
         ),
       );
     }
@@ -181,40 +205,125 @@ class _ReadingModeScreenState extends State<ReadingModeScreen>
       recognizer.dispose();
     }
     _spanRecognizers.clear();
-    _scrollController.removeListener(_onScrollChanged);
-    _scrollController.dispose();
+    _pageController.dispose();
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
-  List<_ParagraphSlice> _getParagraphSlices(String content) {
-    if (content == _cachedParagraphSource) {
-      return _cachedParagraphs;
-    }
-    final slices = <_ParagraphSlice>[];
-    final pattern = RegExp(r'[^\n]+');
-    for (final match in pattern.allMatches(content)) {
-      final raw = match.group(0) ?? '';
-      if (raw.trim().isEmpty) continue;
-      slices.add(
-        _ParagraphSlice(
-          startOffset: match.start,
-          endOffset: match.end,
-          text: raw,
+  int _computeCharBudget({
+    required double viewportHeight,
+    required double viewportWidth,
+    required double horizontalMargin,
+    required double fontSize,
+    required double lineHeight,
+  }) {
+    final usableWidth = max(160.0, viewportWidth - (horizontalMargin * 2));
+    final usableHeight = max(180.0, viewportHeight - 64.0);
+    final linePx = max(18.0, fontSize * lineHeight);
+    final linesPerPage = max(5, (usableHeight / linePx).floor());
+    final charsPerLine = max(
+      24,
+      (usableWidth / max(7.0, fontSize * 0.54)).floor(),
+    );
+    return (linesPerPage * charsPerLine * 0.85).round().clamp(260, 2800);
+  }
+
+  List<_ReaderPageSlice> _getPages(String content, int charBudget) {
+    if (content.isEmpty) {
+      return const [
+        _ReaderPageSlice(
+          startOffset: 0,
+          endOffset: 0,
+          text: 'Loading issue content...',
         ),
-      );
+      ];
     }
-    if (slices.isEmpty && content.isNotEmpty) {
-      slices.add(
-        _ParagraphSlice(
+    if (content == _cachedPagesSource && charBudget == _cachedPagesBudget) {
+      return _cachedPages;
+    }
+
+    final pages = <_ReaderPageSlice>[];
+    final paragraphs = RegExp(r'[^\n]+').allMatches(content).toList();
+
+    if (paragraphs.isEmpty) {
+      pages.add(
+        _ReaderPageSlice(
           startOffset: 0,
           endOffset: content.length,
           text: content,
         ),
       );
+    } else {
+      int? pageStart;
+      int? pageEnd;
+      final buffer = StringBuffer();
+
+      void flushPage() {
+        if (pageStart != null && pageEnd != null && pageEnd! > pageStart!) {
+          pages.add(
+            _ReaderPageSlice(
+              startOffset: pageStart!,
+              endOffset: pageEnd!,
+              text: content.substring(pageStart!, pageEnd!),
+            ),
+          );
+        }
+        pageStart = null;
+        pageEnd = null;
+        buffer.clear();
+      }
+
+      for (final match in paragraphs) {
+        final raw = match.group(0) ?? '';
+        if (raw.trim().isEmpty) continue;
+
+        if (raw.length > charBudget) {
+          flushPage();
+          int sliceStart = match.start;
+          while (sliceStart < match.end) {
+            final sliceEnd = min(match.end, sliceStart + charBudget);
+            pages.add(
+              _ReaderPageSlice(
+                startOffset: sliceStart,
+                endOffset: sliceEnd,
+                text: content.substring(sliceStart, sliceEnd),
+              ),
+            );
+            sliceStart = sliceEnd;
+          }
+          continue;
+        }
+
+        final separatorLen = buffer.isEmpty ? 0 : 2;
+        if (buffer.length + separatorLen + raw.length > charBudget &&
+            buffer.isNotEmpty) {
+          flushPage();
+        }
+
+        pageStart ??= match.start;
+        pageEnd = match.end;
+        if (buffer.isNotEmpty) {
+          buffer.write('\n\n');
+        }
+        buffer.write(raw);
+      }
+
+      flushPage();
+      if (pages.isEmpty) {
+        pages.add(
+          _ReaderPageSlice(
+            startOffset: 0,
+            endOffset: content.length,
+            text: content,
+          ),
+        );
+      }
     }
-    _cachedParagraphSource = content;
-    _cachedParagraphs = slices;
-    return slices;
+
+    _cachedPagesSource = content;
+    _cachedPagesBudget = charBudget;
+    _cachedPages = pages;
+    return pages;
   }
 
   Stream _getProgressStream(String? resolvedBookId) {
@@ -267,198 +376,249 @@ class _ReadingModeScreenState extends State<ReadingModeScreen>
     return _highlightsStream!;
   }
 
-  double? _extractSavedFractionOrOffset(
-    SerialProgressModel? dbProg,
-    int issueNumber, {
-    required bool returnFraction,
-  }) {
-    if (dbProg == null) return null;
-    try {
-      final dynamic dyn = dbProg;
-      if (returnFraction) {
-        if (issueNumber == dyn.currentIssue && dyn.progress is num) {
-          return (dyn.progress as num).toDouble().clamp(0.0, 1.0);
-        }
-        return null;
-      }
-      final byIssueMap = dyn.issueScrollOffsets;
-      if (byIssueMap is Map) {
-        final val =
-            byIssueMap[issueNumber.toString()] ?? byIssueMap[issueNumber];
-        if (val is num) return val.toDouble().clamp(0.0, double.infinity);
-      }
-      final lastIssue = dyn.lastReadIssue;
-      final lastOffset = dyn.lastScrollOffset;
-      if ((lastIssue == issueNumber || issueNumber == dyn.currentIssue) &&
-          lastOffset is num) {
-        return lastOffset.toDouble().clamp(0.0, double.infinity);
-      }
-    } catch (_) {}
-    return null;
-  }
-
-  double? _extractSavedIssueFraction(
+  int? _extractSavedPageIndex(
     SerialProgressModel? dbProg,
     int issueNumber,
     int totalIssues,
+    int totalPages,
   ) {
-    if (dbProg == null) return null;
+    if (dbProg == null || totalPages <= 0) return null;
     if (dbProg.currentIssue != issueNumber) return null;
     final safeTotal = totalIssues > 0
         ? totalIssues
         : (dbProg.totalIssues > 0 ? dbProg.totalIssues : 1);
-    final rawIssueFraction = (dbProg.progress * safeTotal) - (issueNumber - 1);
-    return rawIssueFraction.clamp(0.0, 1.0);
+    final rawIssueFraction = ((dbProg.progress * safeTotal) - (issueNumber - 1))
+        .clamp(0.0, 1.0);
+    if (rawIssueFraction <= 0) return null;
+    final idx = ((rawIssueFraction * totalPages).ceil() - 1).clamp(
+      0,
+      totalPages - 1,
+    );
+    return idx;
   }
 
-  double? _extractSavedPixelOffset(
-    SerialProgressModel? dbProg,
-    int issueNumber,
-  ) {
-    if (dbProg == null) return null;
-    final perIssue = dbProg.issueScrollOffsets[issueNumber.toString()];
-    if (perIssue != null && perIssue > 0) return perIssue;
-    if (dbProg.lastReadIssue == issueNumber && dbProg.lastScrollOffset > 0) {
-      return dbProg.lastScrollOffset;
-    }
-    return null;
-  }
-
-  void _scheduleScrollRestore({
+  void _schedulePageRestore({
     required String? resolvedBookId,
     required int issueNumber,
     required int totalIssues,
+    required int totalPages,
     required SerialProgressModel? dbProg,
     required bool hasContent,
+    required bool isProgressLoaded,
   }) {
-    if (!hasContent) return;
+    if (!hasContent || totalPages <= 0 || !isProgressLoaded) return;
+
     final key = '${resolvedBookId ?? ''}_$issueNumber';
     if (_restoredForKey == key) return;
 
-    final savedFraction = _extractSavedIssueFraction(
+    final targetIndex = _extractSavedPageIndex(
       dbProg,
       issueNumber,
       totalIssues,
+      totalPages,
     );
-    final savedOffset = _extractSavedPixelOffset(dbProg, issueNumber);
 
-    if ((savedFraction == null || savedFraction <= 0) &&
-        (savedOffset == null || savedOffset <= 0)) {
+    if (targetIndex == null || targetIndex <= 0) {
       _restoredForKey = key;
       return;
     }
 
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_scrollController.hasClients) return;
-      final maxExtent = _scrollController.position.maxScrollExtent;
-      if (maxExtent <= 0) return;
+    void jumpWhenReady(int attempt) {
+      if (!mounted) return;
+      if (!_pageController.hasClients) {
+        if (attempt < 3) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            jumpWhenReady(attempt + 1);
+          });
+        }
+        return;
+      }
 
-      final double targetOffset = (savedFraction != null && savedFraction > 0)
-          ? (savedFraction * maxExtent).clamp(0.0, maxExtent)
-          : (savedOffset ?? 0.0).clamp(0.0, maxExtent);
+      final safePage = targetIndex.clamp(0, totalPages - 1);
+      _pageController.jumpToPage(safePage);
+      setState(() {
+        _currentPageIndex = safePage;
+        _totalPages = totalPages;
+        _issueProgress = ((safePage + 1) / totalPages).clamp(0.0, 1.0);
+        _restoredForKey = key;
+      });
+    }
 
-      _scrollController.jumpTo(targetOffset);
-      _latestScrollOffset = targetOffset;
-      _restoredForKey = key;
-      _onScrollChanged();
+    WidgetsBinding.instance.addPostFrameCallback((_) => jumpWhenReady(0));
+  }
+
+  void _onPageChanged(int newPageIndex, int totalPages) {
+    final safeTotalPages = max(1, totalPages);
+    final clampedPage = newPageIndex.clamp(0, safeTotalPages - 1);
+    final nextProgress = ((clampedPage + 1) / safeTotalPages).clamp(0.0, 1.0);
+
+    setState(() {
+      _currentPageIndex = clampedPage;
+      _totalPages = safeTotalPages;
+      _issueProgress = nextProgress;
+    });
+
+    // 1. Always record latest local state as pending in case the device is offline
+    _queueCurrentProgressForSync(
+      resolvedBookId: _activeBookId,
+      issueNumber: _activeIssueNumber,
+      totalIssues: _activeTotalIssues,
+      pageIndex: clampedPage,
+      totalPages: safeTotalPages,
+      issueFraction: nextProgress,
+    );
+
+    // 2. Debounce network flush, and retry pending sync when timer fires
+    _pageSaveDebounce?.cancel();
+    _pageSaveDebounce = Timer(const Duration(milliseconds: 1200), () {
+      unawaited(_flushPendingSyncIfNeeded());
     });
   }
 
-  Future<void> _persistScrollPositionNow({
+  Future<void> _persistPageProgressNow({
     required String? resolvedBookId,
     required int issueNumber,
     required int totalIssues,
-    required double offset,
+    required int pageIndex,
+    required int totalPages,
     required double issueFraction,
   }) async {
     final cleanUid = _uid.trim();
     final cleanBookId = resolvedBookId?.trim() ?? '';
     if (cleanUid.isEmpty || cleanBookId.isEmpty) return;
 
-    final safeTotal = totalIssues > 0 ? totalIssues : 1;
-    final clampedFraction = issueFraction.clamp(0.0, 1.0);
-    final overallProgress = (((issueNumber - 1) + clampedFraction) / safeTotal)
-        .clamp(0.0, 1.0);
+    final safeTotalIssues = totalIssues > 0 ? totalIssues : 1;
+    final safeTotalPages = max(1, totalPages);
+    final clampedFraction = issueFraction > 0
+        ? issueFraction.clamp(0.0, 1.0)
+        : ((pageIndex + 1) / safeTotalPages).clamp(0.0, 1.0);
+    final overallProgress =
+        (((issueNumber - 1) + clampedFraction) / safeTotalIssues).clamp(
+          0.0,
+          1.0,
+        );
 
     try {
       await _authService.updateIssueReadingProgress(
         uid: cleanUid,
         bookId: cleanBookId,
         currentIssue: issueNumber,
-        totalIssues: safeTotal,
+        totalIssues: safeTotalIssues,
       );
       await _authService.saveIssueScrollPosition(
         uid: cleanUid,
         bookId: cleanBookId,
         issueNumber: issueNumber,
-        scrollOffset: offset,
+        scrollOffset: pageIndex.toDouble(),
         issueProgress: clampedFraction,
         overallProgress: overallProgress,
       );
     } catch (e) {
-      debugPrint('[ReadingMode] SAVE ERROR: $e');
+      debugPrint('[ReadingMode] PAGE SAVE ERROR: $e');
     }
   }
 
-  void _onScrollChanged() {
-    if (!_scrollController.hasClients) return;
-    final pos = _scrollController.position;
-    final offset = pos.pixels.clamp(0.0, double.infinity);
-    final maxExtent = pos.maxScrollExtent;
-    final direction = pos.userScrollDirection;
-
-    _latestScrollOffset = offset;
-
-    final double nextProgress = maxExtent <= 0
-        ? 0.0
-        : (offset / maxExtent).clamp(0.0, 1.0);
-
-    bool nextShowChrome = _showChrome;
-    if (offset <= 12 || (maxExtent > 0 && offset >= maxExtent - 24)) {
-      nextShowChrome = true;
-    } else if (direction == ScrollDirection.reverse && offset > 32) {
-      nextShowChrome = false;
-    } else if (direction == ScrollDirection.forward) {
-      nextShowChrome = true;
-    }
-
-    final chromeChanged = nextShowChrome != _showChrome;
-    final progressChanged = (nextProgress - _scrollProgress).abs() >= 0.005;
-
-    if (chromeChanged || progressChanged) {
-      setState(() {
-        _showChrome = nextShowChrome;
-        _scrollProgress = nextProgress;
-      });
-    }
-
-    _debouncedSaveScrollPosition();
-  }
-
-  void _debouncedSaveScrollPosition() {
-    _scrollSaveDebounce?.cancel();
-    _scrollSaveDebounce = Timer(const Duration(milliseconds: 1500), () {
-      unawaited(
-        _persistScrollPositionNow(
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_flushPendingSyncIfNeeded());
+    } else if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused) {
+      _pageSaveDebounce?.cancel();
+      if (_uid.isNotEmpty &&
+          _activeBookId != null &&
+          _activeBookId!.trim().isNotEmpty &&
+          !_isFinishingIssue) {
+        _queueCurrentProgressForSync(
           resolvedBookId: _activeBookId,
           issueNumber: _activeIssueNumber,
           totalIssues: _activeTotalIssues,
-          offset: _latestScrollOffset,
-          issueFraction: _scrollProgress,
+          pageIndex: _currentPageIndex,
+          totalPages: _totalPages,
+          issueFraction: _issueProgress,
+        );
+        unawaited(_flushPendingSyncIfNeeded());
+      }
+    }
+  }
+
+  void _queueCurrentProgressForSync({
+    required String? resolvedBookId,
+    required int issueNumber,
+    required int totalIssues,
+    required int pageIndex,
+    required int totalPages,
+    required double issueFraction,
+  }) {
+    final cleanBookId = resolvedBookId?.trim() ?? '';
+    if (_uid.trim().isEmpty || cleanBookId.isEmpty) return;
+
+    final safeTotalIssues = totalIssues > 0 ? totalIssues : 1;
+    final safeTotalPages = max(1, totalPages);
+    final clampedFraction = issueFraction > 0
+        ? issueFraction.clamp(0.0, 1.0)
+        : ((pageIndex + 1) / safeTotalPages).clamp(0.0, 1.0);
+    final overallProgress =
+        (((issueNumber - 1) + clampedFraction) / safeTotalIssues).clamp(
+          0.0,
+          1.0,
+        );
+
+    _pendingSync = _PendingProgressSync(
+      bookId: cleanBookId,
+      issueNumber: issueNumber,
+      totalIssues: safeTotalIssues,
+      scrollOffset: pageIndex.toDouble(),
+      issueFraction: clampedFraction,
+      overallProgress: overallProgress,
+    );
+  }
+
+  Future<void> _flushPendingSyncIfNeeded() async {
+    final pending = _pendingSync;
+    final cleanUid = _uid.trim();
+    if (pending == null || cleanUid.isEmpty) return;
+
+    try {
+      await Future.wait([
+        _authService.updateIssueReadingProgress(
+          uid: cleanUid,
+          bookId: pending.bookId,
+          currentIssue: pending.issueNumber,
+          totalIssues: pending.totalIssues,
         ),
-      );
-    });
+        _authService.saveIssueScrollPosition(
+          uid: cleanUid,
+          bookId: pending.bookId,
+          issueNumber: pending.issueNumber,
+          scrollOffset: pending.scrollOffset,
+          issueProgress: pending.issueFraction,
+          overallProgress: pending.overallProgress,
+        ),
+      ]).timeout(const Duration(seconds: 4));
+
+      if (_pendingSync == pending) {
+        _pendingSync = null;
+      }
+    } catch (_) {
+      // Keep _pendingSync so it retries on next resume or save tick
+    }
   }
 
   Future<void> _handleExitReader(String? resolvedBookId) async {
-    _scrollSaveDebounce?.cancel();
-    await _persistScrollPositionNow(
+    _pageSaveDebounce?.cancel();
+    _queueCurrentProgressForSync(
       resolvedBookId: resolvedBookId,
       issueNumber: _activeIssueNumber,
       totalIssues: _activeTotalIssues,
-      offset: _latestScrollOffset,
-      issueFraction: _scrollProgress,
+      pageIndex: _currentPageIndex,
+      totalPages: _totalPages,
+      issueFraction: _issueProgress,
     );
+
+    // Attempt quick sync, but don't block exiting if offline
+    unawaited(_flushPendingSyncIfNeeded());
+
     if (!mounted) return;
     if (context.canPop()) {
       context.pop();
@@ -501,7 +661,7 @@ class _ReadingModeScreenState extends State<ReadingModeScreen>
               'completedIssues': FieldValue.arrayUnion([issueNum]),
               'lastReadIssue': issueNum,
               'lastScrollOffset': 0.0,
-              'progress': 1.0,
+              'progress': (issueNum / total).clamp(0.0, 1.0),
               'issueScrollOffsets': {issueNum.toString(): 0.0},
               'updatedAt': FieldValue.serverTimestamp(),
             }, SetOptions(merge: true));
@@ -527,100 +687,48 @@ class _ReadingModeScreenState extends State<ReadingModeScreen>
 
   Future<void> _completeIssueAndRouteBack() async {
     if (_isFinishingIssue || !mounted) return;
-    _isFinishingIssue = true;
-    _scrollSaveDebounce?.cancel();
-
-    final bookId = _activeBookId;
-    final issueNum = _activeIssueNumber;
-    final total = _activeTotalIssues > 0 ? _activeTotalIssues : 1;
+    _pageSaveDebounce?.cancel();
 
     setState(() {
       _isFinishingIssue = true;
-      _scrollProgress = 1.0;
+      _issueProgress = 1.0;
       _showChrome = true;
       _showConfetti = true;
     });
     _confettiController.forward(from: 0);
+  }
 
-    if (_uid.isNotEmpty && bookId != null && bookId.isNotEmpty) {
-      try {
-        await _authService.updateIssueReadingProgress(
-          uid: _uid,
-          bookId: bookId,
-          currentIssue: issueNum,
-          totalIssues: total,
-        );
-        await _authService.markIssueCompleted(
-          uid: _uid,
-          bookId: bookId,
-          issueNumber: issueNum,
-          totalIssues: total,
-        );
-      } catch (e) {
-        debugPrint('[ReadingMode] Failed to save completed issue: $e');
-      }
+  void _goToPage(int targetPage) {
+    if (!_pageController.hasClients || _totalPages <= 0) return;
+    if (targetPage < 0) return;
+    if (targetPage >= _totalPages) {
+      unawaited(_completeIssueAndRouteBack());
+      return;
     }
-
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          'Congratulations! You finished Issue $issueNum of ${widget.bookTitle}.',
-        ),
-        duration: const Duration(seconds: 2),
-      ),
+    _pageController.animateToPage(
+      targetPage,
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
     );
-    await Future.delayed(const Duration(milliseconds: 1650));
-    if (!mounted) return;
-    if (bookId != null && bookId.isNotEmpty) {
-      context.go('/read/serial/$bookId');
-    } else if (context.canPop()) {
-      context.pop();
+  }
+
+  void _handleReaderTap(TapUpDetails details, double width) {
+    if (_hasActiveSelection || _isFinishingIssue) return;
+    final dx = details.localPosition.dx;
+    final isOnLastPage =
+        _totalPages > 0 && _currentPageIndex >= _totalPages - 1;
+
+    if (dx < width * 0.25) {
+      _goToPage(_currentPageIndex - 1);
+    } else if (dx > width * 0.75) {
+      if (isOnLastPage) {
+        unawaited(_completeIssueAndRouteBack());
+      } else {
+        _goToPage(_currentPageIndex + 1);
+      }
     } else {
-      context.go('/read');
+      setState(() => _showChrome = !_showChrome);
     }
-  }
-
-  bool get _isAtBottom {
-    if (!_scrollController.hasClients) return false;
-    final maxExtent = _scrollController.position.maxScrollExtent;
-    final offset = _scrollController.offset;
-    return maxExtent <= 0 || offset >= (maxExtent - 120);
-  }
-
-  bool get _isNearBottom {
-    if (!_scrollController.hasClients) return false;
-    final maxExtent = _scrollController.position.maxScrollExtent;
-    final offset = _scrollController.offset;
-    return maxExtent <= 0 ||
-        offset >= (maxExtent - 180) ||
-        _scrollProgress >= 0.92;
-  }
-
-  bool _handleScrollNotification(ScrollNotification notification) {
-    if (_isFinishingIssue) return false;
-    if (notification is OverscrollNotification && notification.overscroll > 0) {
-      if (_isNearBottom) {
-        unawaited(_completeIssueAndRouteBack());
-      }
-      return false;
-    }
-    if (notification is ScrollUpdateNotification) {
-      final delta = notification.scrollDelta ?? 0.0;
-      final currentOffset = notification.metrics.pixels;
-      final maxScroll = notification.metrics.maxScrollExtent;
-      if ((currentOffset >= maxScroll - 8 && delta > 0) ||
-          (_isNearBottom && delta > 2 && currentOffset >= maxScroll - 24)) {
-        unawaited(_completeIssueAndRouteBack());
-      }
-    }
-    if (notification is ScrollEndNotification && _isNearBottom) {
-      final vy = notification.dragDetails?.primaryVelocity ?? 0.0;
-      if (vy < -10 || _scrollProgress >= 0.98) {
-        unawaited(_completeIssueAndRouteBack());
-      }
-    }
-    return false;
   }
 
   void _syncProgressIfNeeded({
@@ -942,8 +1050,8 @@ class _ReadingModeScreenState extends State<ReadingModeScreen>
     );
   }
 
-  TextSpan _buildParagraphSpan({
-    required _ParagraphSlice slice,
+  TextSpan _buildPageSpan({
+    required _ReaderPageSlice slice,
     required String fullContent,
     required TextStyle baseStyle,
     required bool isDarkTheme,
@@ -1186,9 +1294,6 @@ class _ReadingModeScreenState extends State<ReadingModeScreen>
     setState(() {
       _resetForIssue(targetIssue);
     });
-    if (_scrollController.hasClients) {
-      _scrollController.jumpTo(0);
-    }
     widget.onNavigateToIssue(targetIssue);
   }
 
@@ -1330,14 +1435,6 @@ class _ReadingModeScreenState extends State<ReadingModeScreen>
                                   ? widget.issueContent
                                   : 'Loading issue content...');
 
-                        _scheduleScrollRestore(
-                          resolvedBookId: resolvedBookId,
-                          issueNumber: _activeIssueNumber,
-                          totalIssues: resolvedTotalIssues,
-                          dbProg: dbProg,
-                          hasContent: hasIssueText,
-                        );
-
                         return StreamBuilder<List>(
                           stream: _getHighlightsStream(
                             resolvedBookId,
@@ -1345,9 +1442,6 @@ class _ReadingModeScreenState extends State<ReadingModeScreen>
                           ),
                           builder: (context, highlightsSnap) {
                             final highlights = highlightsSnap.data ?? const [];
-                            final paragraphs = _getParagraphSlices(
-                              resolvedContent,
-                            );
 
                             for (final r in _spanRecognizers) {
                               r.dispose();
@@ -1379,7 +1473,7 @@ class _ReadingModeScreenState extends State<ReadingModeScreen>
 
                             final canGoPrev = _activeIssueNumber > 1;
                             final overallIssueProgress =
-                                (((_activeIssueNumber - 1) + _scrollProgress) /
+                                (((_activeIssueNumber - 1) + _issueProgress) /
                                         resolvedTotalIssues)
                                     .clamp(0.0, 1.0);
 
@@ -1387,7 +1481,14 @@ class _ReadingModeScreenState extends State<ReadingModeScreen>
                               canPop: false,
                               onPopInvokedWithResult: (didPop, _) {
                                 if (didPop) return;
-                                unawaited(_handleExitReader(resolvedBookId));
+                                final isOnLastPage =
+                                    _totalPages > 0 &&
+                                    _currentPageIndex >= _totalPages - 1;
+                                if (!_isFinishingIssue && isOnLastPage) {
+                                  unawaited(_completeIssueAndRouteBack());
+                                } else {
+                                  unawaited(_handleExitReader(resolvedBookId));
+                                }
                               },
                               child: Scaffold(
                                 backgroundColor: bgColor,
@@ -1452,7 +1553,7 @@ class _ReadingModeScreenState extends State<ReadingModeScreen>
                                                                 ),
                                                               ),
                                                               Text(
-                                                                'issue $_activeIssueNumber/$resolvedTotalIssues',
+                                                                'issue $_activeIssueNumber/$resolvedTotalIssues · p.${_currentPageIndex + 1}/$_totalPages',
                                                                 style: TextStyle(
                                                                   fontSize: 12,
                                                                   color: colors
@@ -1495,221 +1596,211 @@ class _ReadingModeScreenState extends State<ReadingModeScreen>
                                                 : const SizedBox.shrink(),
                                           ),
                                           Expanded(
-                                            child: GestureDetector(
-                                              behavior:
-                                                  HitTestBehavior.translucent,
-                                              onTap: () {
-                                                if (!_hasActiveSelection) {
-                                                  setState(
-                                                    () => _showChrome =
-                                                        !_showChrome,
-                                                  );
-                                                }
-                                              },
-                                              onVerticalDragEnd: (details) {
-                                                final vy =
-                                                    details.primaryVelocity ??
-                                                    0.0;
-                                                if (!_isFinishingIssue &&
-                                                    _isAtBottom &&
-                                                    vy < -180) {
-                                                  unawaited(
-                                                    _completeIssueAndRouteBack(),
-                                                  );
-                                                }
-                                              },
-                                              child: NotificationListener<ScrollNotification>(
-                                                onNotification:
-                                                    _handleScrollNotification,
-                                                child: ListView.builder(
-                                                  controller: _scrollController,
-                                                  scrollCacheExtent: ScrollCacheExtent.pixels(800),
-                                                  physics:
-                                                      const BouncingScrollPhysics(
-                                                        parent:
-                                                            AlwaysScrollableScrollPhysics(),
+                                            child: LayoutBuilder(
+                                              builder: (context, constraints) {
+                                                final budget =
+                                                    _computeCharBudget(
+                                                      viewportHeight:
+                                                          constraints.maxHeight,
+                                                      viewportWidth:
+                                                          constraints.maxWidth,
+                                                      horizontalMargin:
+                                                          horizontalMargin,
+                                                      fontSize: fontSize,
+                                                      lineHeight: lineHeight,
+                                                    );
+                                                final pages = _getPages(
+                                                  resolvedContent,
+                                                  budget,
+                                                );
+
+                                                _schedulePageRestore(
+                                                  resolvedBookId:
+                                                      resolvedBookId,
+                                                  issueNumber:
+                                                      _activeIssueNumber,
+                                                  totalIssues:
+                                                      resolvedTotalIssues,
+                                                  totalPages: pages.length,
+                                                  dbProg: dbProg,
+                                                  hasContent: hasIssueText,
+                                                  isProgressLoaded:
+                                                      progSnap
+                                                          .connectionState !=
+                                                      ConnectionState.waiting,
+                                                );
+
+                                                return GestureDetector(
+                                                  behavior: HitTestBehavior
+                                                      .translucent,
+                                                  onTapUp: (details) =>
+                                                      _handleReaderTap(
+                                                        details,
+                                                        constraints.maxWidth,
                                                       ),
-                                                  padding: EdgeInsets.symmetric(
-                                                    horizontal:
-                                                        horizontalMargin,
-                                                    vertical: 24,
-                                                  ),
-                                                  itemCount:
-                                                      paragraphs.length + 1,
-                                                  itemBuilder: (context, index) {
-                                                    if (index ==
-                                                        paragraphs.length) {
-                                                      return GestureDetector(
-                                                        behavior:
-                                                            HitTestBehavior
-                                                                .opaque,
-                                                        onVerticalDragEnd: (details) {
-                                                          final vy =
-                                                              details
-                                                                  .primaryVelocity ??
-                                                              0.0;
-                                                          if (!_isFinishingIssue &&
-                                                              vy < -100) {
-                                                            unawaited(
-                                                              _completeIssueAndRouteBack(),
-                                                            );
-                                                          }
-                                                        },
-                                                        child: Padding(
-                                                          padding:
-                                                              const EdgeInsets.fromLTRB(
-                                                                12,
-                                                                36,
-                                                                12,
-                                                                16,
-                                                              ),
-                                                          child: Center(
-                                                            child: Text(
-                                                              'Swipe up to complete Issue $_activeIssueNumber',
-                                                              style: TextStyle(
-                                                                fontSize: 12,
-                                                                fontWeight:
-                                                                    FontWeight
-                                                                        .w500,
-                                                                color: colors
-                                                                    .textMuted,
-                                                              ),
+                                                  child: PageView.builder(
+                                                    controller: _pageController,
+                                                    itemCount: pages.length,
+                                                    onPageChanged: (idx) =>
+                                                        _onPageChanged(
+                                                          idx,
+                                                          pages.length,
+                                                        ),
+                                                    itemBuilder: (context, index) {
+                                                      final pageSlice =
+                                                          pages[index];
+                                                      final pageHighlights =
+                                                          highlights.where((h) {
+                                                            final s =
+                                                                (h['startOffset']
+                                                                        as num?)
+                                                                    ?.toInt() ??
+                                                                0;
+                                                            final e =
+                                                                (h['endOffset']
+                                                                        as num?)
+                                                                    ?.toInt() ??
+                                                                0;
+                                                            return e >
+                                                                    pageSlice
+                                                                        .startOffset &&
+                                                                s <
+                                                                    pageSlice
+                                                                        .endOffset;
+                                                          }).toList();
+                                                      final isLastPage =
+                                                          index ==
+                                                          pages.length - 1;
+
+                                                      return SingleChildScrollView(
+                                                        physics:
+                                                            const ClampingScrollPhysics(),
+                                                        padding:
+                                                            EdgeInsets.symmetric(
+                                                              horizontal:
+                                                                  horizontalMargin,
+                                                              vertical: 20,
                                                             ),
-                                                          ),
+                                                        child: Column(
+                                                          crossAxisAlignment:
+                                                              CrossAxisAlignment
+                                                                  .start,
+                                                          children: [
+                                                            SelectableText.rich(
+                                                              _buildPageSpan(
+                                                                slice:
+                                                                    pageSlice,
+                                                                fullContent:
+                                                                    resolvedContent,
+                                                                baseStyle:
+                                                                    baseTextStyle,
+                                                                isDarkTheme:
+                                                                    readerTheme ==
+                                                                    'dark',
+                                                                highlights:
+                                                                    pageHighlights,
+                                                                resolvedBookId:
+                                                                    resolvedBookId,
+                                                              ),
+                                                              onSelectionChanged: (selection, _) {
+                                                                if (!selection
+                                                                    .isCollapsed) {
+                                                                  _currentSelection = TextSelection(
+                                                                    baseOffset:
+                                                                        pageSlice
+                                                                            .startOffset +
+                                                                        selection
+                                                                            .start,
+                                                                    extentOffset:
+                                                                        pageSlice
+                                                                            .startOffset +
+                                                                        selection
+                                                                            .end,
+                                                                  );
+                                                                } else {
+                                                                  _currentSelection =
+                                                                      const TextSelection.collapsed(
+                                                                        offset:
+                                                                            -1,
+                                                                      );
+                                                                }
+                                                              },
+                                                              contextMenuBuilder: (menuContext, editableTextState) {
+                                                                final buttonItems =
+                                                                    List<
+                                                                      ContextMenuButtonItem
+                                                                    >.from(
+                                                                      editableTextState
+                                                                          .contextMenuButtonItems,
+                                                                    );
+                                                                if (effectivePremium) {
+                                                                  final capturedSel =
+                                                                      _currentSelection;
+                                                                  buttonItems.insertAll(0, [
+                                                                    ContextMenuButtonItem(
+                                                                      label: 'Highlight',
+                                                                      onPressed: () {
+                                                                        ContextMenuController.removeAny();
+                                                                        _highlightSelection(
+                                                                          resolvedBookId:
+                                                                              resolvedBookId,
+                                                                          fullText:
+                                                                              resolvedContent,
+                                                                          explicitSelection:
+                                                                              capturedSel,
+                                                                        );
+                                                                      },
+                                                                    ),
+                                                                    ContextMenuButtonItem(
+                                                                      label: 'Add Note',
+                                                                      onPressed: () {
+                                                                        ContextMenuController.removeAny();
+                                                                        _showAddNoteDialog(
+                                                                          resolvedBookId:
+                                                                              resolvedBookId,
+                                                                          fullText:
+                                                                              resolvedContent,
+                                                                          explicitSelection:
+                                                                              capturedSel,
+                                                                        );
+                                                                      },
+                                                                    ),
+                                                                  ]);
+                                                                }
+                                                                return AdaptiveTextSelectionToolbar.buttonItems(
+                                                                  anchors:
+                                                                      editableTextState
+                                                                          .contextMenuAnchors,
+                                                                  buttonItems:
+                                                                      buttonItems,
+                                                                );
+                                                              },
+                                                            ),
+                                                            if (isLastPage) ...[
+                                                              const SizedBox(
+                                                                height: 28,
+                                                              ),
+                                                              Center(
+                                                                child: ElevatedButton(
+                                                                  onPressed:
+                                                                      _isFinishingIssue
+                                                                      ? null
+                                                                      : () => unawaited(
+                                                                          _completeIssueAndRouteBack(),
+                                                                        ),
+                                                                  child: Text(
+                                                                    'Finish Issue $_activeIssueNumber',
+                                                                  ),
+                                                                ),
+                                                              ),
+                                                            ],
+                                                          ],
                                                         ),
                                                       );
-                                                    }
-
-                                                    final slice =
-                                                        paragraphs[index];
-                                                    final paraHighlights =
-                                                        highlights.where((h) {
-                                                          final s =
-                                                              (h['startOffset']
-                                                                      as num?)
-                                                                  ?.toInt() ??
-                                                              0;
-                                                          final e =
-                                                              (h['endOffset']
-                                                                      as num?)
-                                                                  ?.toInt() ??
-                                                              0;
-                                                          return e >
-                                                                  slice
-                                                                      .startOffset &&
-                                                              s <
-                                                                  slice
-                                                                      .endOffset;
-                                                        }).toList();
-
-                                                    return Padding(
-                                                      padding:
-                                                          const EdgeInsets.only(
-                                                            bottom: 14,
-                                                          ),
-                                                      child: SelectableText.rich(
-                                                        _buildParagraphSpan(
-                                                          slice: slice,
-                                                          fullContent:
-                                                              resolvedContent,
-                                                          baseStyle:
-                                                              baseTextStyle,
-                                                          isDarkTheme:
-                                                              readerTheme ==
-                                                              'dark',
-                                                          highlights:
-                                                              paraHighlights,
-                                                          resolvedBookId:
-                                                              resolvedBookId,
-                                                        ),
-                                                        onSelectionChanged: (selection, _) {
-                                                          if (!selection
-                                                              .isCollapsed) {
-                                                            _currentSelection =
-                                                                TextSelection(
-                                                                  baseOffset:
-                                                                      slice
-                                                                          .startOffset +
-                                                                      selection
-                                                                          .start,
-                                                                  extentOffset:
-                                                                      slice
-                                                                          .startOffset +
-                                                                      selection
-                                                                          .end,
-                                                                );
-                                                          } else {
-                                                            _currentSelection =
-                                                                const TextSelection.collapsed(
-                                                                  offset: -1,
-                                                                );
-                                                          }
-                                                        },
-                                                        contextMenuBuilder: (menuContext, editableTextState) {
-                                                          final buttonItems =
-                                                              List<
-                                                                ContextMenuButtonItem
-                                                              >.from(
-                                                                editableTextState
-                                                                    .contextMenuButtonItems,
-                                                              );
-                                                          if (effectivePremium) {
-                                                            final capturedSel =
-                                                                _currentSelection;
-                                                            buttonItems.insertAll(0, [
-                                                              ContextMenuButtonItem(
-                                                                label:
-                                                                    'Highlight',
-                                                                onPressed: () {
-                                                                  ContextMenuController.removeAny();
-                                                                  _highlightSelection(
-                                                                    resolvedBookId:
-                                                                        resolvedBookId,
-                                                                    fullText:
-                                                                        resolvedContent,
-                                                                    explicitSelection:
-                                                                        capturedSel,
-                                                                  );
-                                                                },
-                                                              ),
-                                                              ContextMenuButtonItem(
-                                                                label:
-                                                                    'Add Note',
-                                                                onPressed: () {
-                                                                  ContextMenuController.removeAny();
-                                                                  _showAddNoteDialog(
-                                                                    resolvedBookId:
-                                                                        resolvedBookId,
-                                                                    fullText:
-                                                                        resolvedContent,
-                                                                    explicitSelection:
-                                                                        capturedSel,
-                                                                  );
-                                                                },
-                                                              ),
-                                                            ]);
-                                                          }
-                                                          return AdaptiveTextSelectionToolbar.buttonItems(
-                                                            anchors:
-                                                                editableTextState
-                                                                    .contextMenuAnchors,
-                                                            buttonItems:
-                                                                buttonItems,
-                                                          );
-                                                        },
-                                                        onTap: () {
-                                                          if (!_hasActiveSelection) {
-                                                            setState(
-                                                              () => _showChrome =
-                                                                  !_showChrome,
-                                                            );
-                                                          }
-                                                        },
-                                                      ),
-                                                    );
-                                                  },
-                                                ),
-                                              ),
+                                                    },
+                                                  ),
+                                                );
+                                              },
                                             ),
                                           ),
                                           AnimatedSize(
@@ -1747,6 +1838,14 @@ class _ReadingModeScreenState extends State<ReadingModeScreen>
                                                             foregroundColor:
                                                                 colors
                                                                     .textMuted,
+                                                          ),
+                                                        ),
+                                                        Text(
+                                                          'Page ${_currentPageIndex + 1} / $_totalPages',
+                                                          style: TextStyle(
+                                                            fontSize: 12,
+                                                            color: colors
+                                                                .textMuted,
                                                           ),
                                                         ),
                                                         TextButton.icon(
@@ -1805,7 +1904,7 @@ class _ReadingModeScreenState extends State<ReadingModeScreen>
                                                           3,
                                                         ),
                                                     child: LinearProgressIndicator(
-                                                      value: _scrollProgress,
+                                                      value: _issueProgress,
                                                       minHeight: 5,
                                                       backgroundColor: colorScheme
                                                           .surfaceContainerHighest,

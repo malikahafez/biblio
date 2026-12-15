@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../theme/app_theme.dart';
 import 'reading_progress_ring.dart';
 
@@ -7,7 +8,7 @@ class IssueRowCard extends StatelessWidget {
   final String title;
   final double progress; // 0.0 to 1.0
   final bool isLocked;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   const IssueRowCard({
     super.key,

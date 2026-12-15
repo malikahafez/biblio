@@ -190,48 +190,48 @@ class _LoginScreenState extends State<LoginScreen> {
                               isLoading: _isLoading,
                               onPressed: _handleLogin,
                             ),
-                            if (kDebugMode) ...[
-                              const SizedBox(height: 12),
-                              TextButton.icon(
-                                onPressed: () async {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
-                                      content: Text(
-                                        'Seeding test accounts & Firestore data...',
-                                      ),
-                                    ),
-                                  );
-                                  try {
-                                    await DatabaseSeederService()
-                                        .seedAllTestData();
-                                    if (context.mounted) {
-                                      ScaffoldMessenger.of(context)
-                                          .showSnackBar(
-                                        const SnackBar(
-                                          content: Text(
-                                            'Seeded! Login with premium@biblio.app or free@biblio.app (Biblio123!)',
-                                          ),
-                                        ),
-                                      );
-                                    }
-                                  } catch (e) {
-                                    if (context.mounted) {
-                                      ScaffoldMessenger.of(context)
-                                          .showSnackBar(
-                                        SnackBar(
-                                          content: Text('Seeding failed: $e'),
-                                        ),
-                                      );
-                                    }
-                                  }
-                                },
-                                icon: const Icon(
-                                  Icons.dataset_outlined,
-                                  size: 18,
-                                ),
-                                label: const Text('Seed Test Data (Debug)'),
-                              ),
-                            ],
+                            // if (kDebugMode) ...[
+                            //   const SizedBox(height: 12),
+                            //   TextButton.icon(
+                            //     onPressed: () async {
+                            //       ScaffoldMessenger.of(context).showSnackBar(
+                            //         const SnackBar(
+                            //           content: Text(
+                            //             'Seeding test accounts & Firestore data...',
+                            //           ),
+                            //         ),
+                            //       );
+                            //       try {
+                            //         await DatabaseSeederService()
+                            //             .seedAllTestData();
+                            //         if (context.mounted) {
+                            //           ScaffoldMessenger.of(context)
+                            //               .showSnackBar(
+                            //             const SnackBar(
+                            //               content: Text(
+                            //                 'Seeded! Login with premium@biblio.app or free@biblio.app (Biblio123!)',
+                            //               ),
+                            //             ),
+                            //           );
+                            //         }
+                            //       } catch (e) {
+                            //         if (context.mounted) {
+                            //           ScaffoldMessenger.of(context)
+                            //               .showSnackBar(
+                            //             SnackBar(
+                            //               content: Text('Seeding failed: $e'),
+                            //             ),
+                            //           );
+                            //         }
+                            //       }
+                            //     },
+                            //     icon: const Icon(
+                            //       Icons.dataset_outlined,
+                            //       size: 18,
+                            //     ),
+                            //     label: const Text('Seed Test Data (Debug)'),
+                            //   ),
+                            // ],
                           ],
                         ),
                       ),
